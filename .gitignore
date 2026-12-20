@@ -1,8 +1,4 @@
-_build_*/
-build_*/
-_stage_*/
-dist/*.zip
-dist/BF4_Kill_Feedback_*/
+dist/*.tmp
+preview/
 __pycache__/
-*.pyc
 *.log

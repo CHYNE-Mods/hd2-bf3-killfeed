@@ -1,5 +1,5 @@
--- HD2-Addon: mods/local/bf4_killfeed
--- BF4-style bottom-center typewriter kill/score feed + crosshair hit/killmarker + BF2042 SFX + BF4 Ribbons + HELLLOG Exporter (v1.2.2).
+-- HD2-Addon: mods/local/bf3_killfeed
+-- BF3-style blue-glow right-to-left score feed + separate pure-text bottom kill banner + blue mosaic/scanline ribbons + fade-in/out stratagem ready + crosshair hit/killmarker + MS-ADPCM SFX + HELLLOG Exporter (v0.2.3).
 
 local M = {
     last_error = nil,
@@ -9,23 +9,28 @@ local M = {
 local CFG = {
     enabled = true,
     lang = 'auto', -- 'auto' | 'zh_cn' | 'zh_tw' | 'en'
-    feed_y_frac = 0.715,
-    feed_order = 'bottom', -- 'bottom' | 'top'
+    feed_y_frac = 0.62,
     feed_scale = 1.0,
     anim_mult = 1.0,
     exit_mult = 1.0,
-    show_arrow = true,
-    crt_enabled = true,
-    type_speed = 32,
-    phase_delay = 0.55,
-    hold_time = 3.4,
+    glow_enabled = true,
+    type_speed = 34,
+    hold_time = 3.2,
+    bonus_hold_time = 1.6,
     streak_window = 4.0,
+    kf_enabled = true,
+    kf_y_frac = 0.84,
+    kf_scale = 1.0,
+    kf_hold_time = 2.0,
+    kf_max_lines = 5,
+    player_name_mode = 'auto', -- 'auto' | 'title' | 'short'
+    player_name_override = '',
     crosshair_enabled = true,
     follow_aim = true,
     hitmarker_scale = 1.0,
     max_lines = 7,
-    queue_interval = 0.16,
-    scroll_speed = 7.5,
+    queue_interval = 0.12,
+    scroll_speed = 6.2,
     sfx_enabled = true,
     dot_sfx_enabled = true,
     ribbon_sfx_enabled = true,
@@ -38,7 +43,7 @@ local CFG = {
     sfx_volume = 80,
     ribbons_enabled = true,
     ribbon_scale = 1.0,
-    ribbon_y_frac = 0.16,
+    ribbon_y_frac = 0.15,
     helllog_export = true,
 }
 
@@ -83,9 +88,26 @@ local ST = {
     strat_near_ready = false,
     feed_struct_sig = '',
     last_feed_draw_at = -10,
+    last_kf_draw_at = -10,
     last_ribbon_draw_at = -10,
     last_strat_draw_at = -10,
     last_hit_draw_at = -10,
+    kf_lines = {},
+    kf_sig = '',
+    kf_cleared = true,
+    cached_player_name = nil,
+    cached_player_name_at = -10,
+    glow_active = false,
+    glow_has_target = false,
+    glow_cx = 0,
+    glow_cy = 0,
+    glow_rx = 0,
+    glow_ry = 0,
+    glow_alpha = 0,
+    glow_target_cx = 0,
+    glow_target_cy = 0,
+    glow_target_rx = 0,
+    glow_target_ry = 0,
     kills = 0,
     ekills = 0,
     ckills = 0,
@@ -216,9 +238,16 @@ local PAT = {
     col_headshot = { 255, 215, 95 },
     col_elite = { 175, 228, 255 },
     col_heavy = { 255, 194, 92 },
-    col_double = { 145, 222, 255 },
-    col_triple = { 255, 205, 96 },
-    col_multi = { 255, 168, 76 },
+    col_double = { 196, 234, 255 },
+    col_triple = { 214, 240, 255 },
+    col_multi = { 226, 244, 255 },
+    col_bf3_main = { 234, 248, 255 },
+    col_bf3_glow = { 42, 168, 255 },
+    col_bf3_glow_inner = { 110, 214, 255 },
+    col_bf3_bonus = { 206, 236, 255 },
+    col_kf_player = { 168, 224, 255 },
+    col_kf_weapon = { 226, 232, 240 },
+    col_kf_enemy = { 255, 140, 42 },
     melee_names = { 'melee', 'stun lance', 'saber', 'breaching hammer', 'stun baton', 'machete', 'combat hatchet', 'entrenchment tool', 'defoliation tool', 'crysknife' },
     enemy_fields = { 'display_name', 'name', 'semantic_id', 'target_name', 'enemy_name', 'unit_name', 'semantic', 'kind' },
     entity_fields = { 'display_name', 'name', 'semantic_id' },
@@ -257,10 +286,29 @@ local PAT = {
     rib_pdw = { ' smg ', ' sta 11 ', ' mp 98 ', ' knight ', ' defender ', ' pummeler ', ' reprimand ', ' gallant ', ' m7s ' },
     rib_shotgun = { ' sg ', ' breaker ', ' punisher ', ' slugger ', ' halt ', ' cookout ', ' spray ', ' bushwhacker ', ' m90a ', ' shotgun ', ' dbs 2 ', ' double freedom ' },
     rib_handgun = { ' p ', ' peacemaker ', ' redeemer ', ' verdict ', ' senator ', ' warrant ', ' stim pistol ', ' m6c ', ' socom ', ' pistol ' },
+    ribbon_mosaic = {
+    ['anti_tank'] = { cols = 16, rows = 8, cells = { 5,1,1,6,1,1,7,1,1,8,1,1,9,1,2,10,1,2,11,1,1,12,1,1,13,1,1,14,1,1,0,2,1,1,2,1,2,2,1,3,2,1,4,2,3,5,2,1,6,2,2,7,2,1,8,2,2,9,2,3,10,2,2,11,2,2,12,2,1,13,2,1,14,2,1,15,2,1,0,3,1,1,3,1,2,3,1,3,3,1,4,3,2,5,3,1,6,3,2,7,3,2,8,3,3,9,3,3,10,3,1,11,3,2,12,3,1,13,3,1,14,3,1,15,3,1,0,4,1,1,4,1,2,4,1,3,4,1,4,4,2,5,4,1,6,4,1,7,4,1,8,4,2,9,4,2,10,4,1,11,4,2,12,4,1,13,4,1,14,4,1,15,4,1,0,5,1,1,5,1,2,5,1,3,5,1,4,5,2,5,5,1,6,5,1,7,5,2,8,5,2,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1 } },
+    ['assault_rifle'] = { cols = 16, rows = 8, cells = { 6,1,1,7,1,1,8,1,1,9,1,1,10,1,2,11,1,2,12,1,1,13,1,1,14,1,1,0,2,1,1,2,1,2,2,1,3,2,2,4,2,2,5,2,2,6,2,2,7,2,3,8,2,4,9,2,2,10,2,2,11,2,2,12,2,2,13,2,1,14,2,1,15,2,1,0,3,1,1,3,1,2,3,1,3,3,2,4,3,2,5,3,2,6,3,1,7,3,2,8,3,3,9,3,3,10,3,2,11,3,2,12,3,2,13,3,1,14,3,1,15,3,1,0,4,1,1,4,1,2,4,1,3,4,2,4,4,2,5,4,1,6,4,1,7,4,1,8,4,2,9,4,2,10,4,1,11,4,2,12,4,2,13,4,1,14,4,1,15,4,1,0,5,1,1,5,1,2,5,1,3,5,2,4,5,2,5,5,1,6,5,1,7,5,1,8,5,1,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1 } },
+    ['demolition'] = { cols = 16, rows = 8, cells = { 6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,0,2,1,1,2,1,2,2,1,3,2,1,4,2,1,5,2,1,6,2,2,7,2,3,8,2,3,9,2,3,10,2,2,11,2,2,12,2,2,13,2,2,14,2,2,15,2,1,0,3,1,1,3,2,2,3,2,3,3,2,4,3,2,5,3,2,6,3,2,7,3,2,8,3,3,9,3,3,10,3,2,11,3,2,12,3,1,13,3,1,14,3,1,15,3,1,0,4,1,1,4,2,2,4,1,3,4,1,4,4,1,5,4,1,6,4,1,7,4,1,8,4,2,9,4,2,10,4,1,11,4,1,12,4,1,13,4,1,14,4,1,15,4,1,0,5,1,1,5,1,2,5,1,3,5,1,4,5,1,5,5,1,6,5,1,7,5,1,8,5,1,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1 } },
+    ['dmr'] = { cols = 16, rows = 8, cells = { 6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,2,13,1,1,14,1,2,0,2,1,1,2,2,2,2,1,3,2,2,4,2,2,5,2,1,6,2,2,7,2,3,8,2,4,9,2,3,10,2,1,11,2,2,12,2,2,13,2,1,14,2,2,15,2,1,0,3,1,1,3,2,2,3,1,3,3,2,4,3,2,5,3,1,6,3,1,7,3,2,8,3,3,9,3,3,10,3,2,11,3,1,12,3,2,13,3,1,14,3,2,15,3,1,0,4,1,1,4,2,2,4,1,3,4,2,4,4,2,5,4,1,6,4,1,7,4,1,8,4,2,9,4,2,10,4,1,11,4,1,12,4,1,13,4,1,14,4,1,15,4,1,0,5,1,1,5,2,2,5,1,3,5,1,4,5,1,5,5,1,6,5,1,7,5,1,8,5,1,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1 } },
+    ['eagle'] = { cols = 16, rows = 8, cells = { 6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,2,14,1,2,0,2,1,1,2,2,2,2,1,3,2,1,4,2,1,5,2,1,6,2,2,7,2,2,8,2,2,9,2,2,10,2,1,11,2,1,12,2,1,13,2,2,14,2,3,15,2,1,0,3,2,1,3,3,2,3,1,3,3,1,4,3,1,5,3,1,6,3,2,7,3,2,8,3,3,9,3,3,10,3,1,11,3,1,12,3,1,13,3,1,14,3,2,15,3,2,0,4,2,1,4,3,2,4,1,3,4,1,4,4,1,5,4,1,6,4,1,7,4,1,8,4,2,9,4,1,10,4,1,11,4,1,12,4,1,13,4,1,14,4,2,15,4,2,0,5,2,1,5,2,2,5,1,3,5,1,4,5,1,5,5,1,6,5,1,7,5,1,8,5,1,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,2,1,6,2,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1,7,6,1 } },
+    ['energy'] = { cols = 16, rows = 8, cells = { 6,1,1,7,1,1,8,1,2,9,1,1,10,1,2,11,1,2,12,1,2,13,1,2,14,1,2,0,2,1,1,2,2,2,2,2,3,2,2,4,2,3,5,2,2,6,2,3,7,2,3,8,2,4,9,2,3,10,2,2,11,2,2,12,2,2,13,2,2,14,2,1,15,2,1,0,3,1,1,3,2,2,3,2,3,3,2,4,3,1,5,3,2,6,3,3,7,3,3,8,3,4,9,3,3,10,3,1,11,3,1,12,3,1,13,3,1,14,3,1,15,3,1,0,4,1,1,4,1,2,4,1,3,4,1,4,4,1,5,4,1,6,4,2,7,4,2,8,4,2,9,4,2,10,4,2,11,4,2,12,4,2,13,4,2,14,4,2,15,4,2,0,5,2,1,5,2,2,5,2,3,5,2,4,5,2,5,5,2,6,5,1,7,5,1,8,5,1,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,2,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1 } },
+    ['exosuit'] = { cols = 16, rows = 8, cells = { 7,1,2,8,1,2,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,2,0,2,1,1,2,1,2,2,1,3,2,1,4,2,2,5,2,2,6,2,2,7,2,2,8,2,2,9,2,2,10,2,2,11,2,2,12,2,1,13,2,1,14,2,1,15,2,2,0,3,2,1,3,1,2,3,1,3,3,1,4,3,2,5,3,2,6,3,2,7,3,2,8,3,2,9,3,2,10,3,2,11,3,2,12,3,1,13,3,1,14,3,1,15,3,2,0,4,2,1,4,1,2,4,1,3,4,1,4,4,2,5,4,2,6,4,2,7,4,2,8,4,2,9,4,2,10,4,2,11,4,2,12,4,1,13,4,1,14,4,1,15,4,2,0,5,2,1,5,1,2,5,1,3,5,1,4,5,2,5,5,2,6,5,2,7,5,2,8,5,2,9,5,2,10,5,2,11,5,2,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1,7,6,1,8,6,1,9,6,1 } },
+    ['handgun'] = { cols = 16, rows = 8, cells = { 6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,2,13,1,1,14,1,1,0,2,1,1,2,1,2,2,1,3,2,1,4,2,2,5,2,2,6,2,2,7,2,3,8,2,4,9,2,3,10,2,1,11,2,1,12,2,2,13,2,2,14,2,1,15,2,1,0,3,2,1,3,1,2,3,1,3,3,2,4,3,2,5,3,1,6,3,1,7,3,2,8,3,3,9,3,3,10,3,1,11,3,1,12,3,1,13,3,2,14,3,1,15,3,1,0,4,2,1,4,1,2,4,1,3,4,1,4,4,2,5,4,1,6,4,1,7,4,1,8,4,2,9,4,2,10,4,1,11,4,1,12,4,1,13,4,2,14,4,1,15,4,1,0,5,1,1,5,1,2,5,1,3,5,1,4,5,2,5,5,1,6,5,1,7,5,1,8,5,1,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1 } },
+    ['mbt'] = { cols = 16, rows = 8, cells = { 6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,2,0,2,1,1,2,1,2,2,2,3,2,1,4,2,2,5,2,1,6,2,2,7,2,2,8,2,2,9,2,2,10,2,2,11,2,1,12,2,1,13,2,2,14,2,2,15,2,1,0,3,2,1,3,1,2,3,2,3,3,1,4,3,2,5,3,1,6,3,2,7,3,1,8,3,1,9,3,2,10,3,1,11,3,1,12,3,1,13,3,2,14,3,1,15,3,1,0,4,2,1,4,1,2,4,2,3,4,1,4,4,1,5,4,1,6,4,1,7,4,1,8,4,1,9,4,1,10,4,1,11,4,1,12,4,1,13,4,1,14,4,1,15,4,2,0,5,2,1,5,1,2,5,2,3,5,1,4,5,1,5,5,1,6,5,1,7,5,1,8,5,1,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1,7,6,1 } },
+    ['mcom'] = { cols = 16, rows = 8, cells = { 6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,0,2,1,1,2,1,2,2,1,3,2,1,4,2,1,5,2,1,6,2,2,7,2,3,8,2,3,9,2,3,10,2,2,11,2,2,12,2,2,13,2,1,14,2,1,15,2,1,0,3,1,1,3,2,2,3,2,3,3,2,4,3,2,5,3,1,6,3,2,7,3,3,8,3,3,9,3,3,10,3,2,11,3,1,12,3,1,13,3,1,14,3,1,15,3,1,0,4,1,1,4,1,2,4,1,3,4,1,4,4,1,5,4,1,6,4,2,7,4,2,8,4,2,9,4,2,10,4,1,11,4,1,12,4,1,13,4,1,14,4,1,15,4,1,0,5,1,1,5,1,2,5,1,3,5,1,4,5,1,5,5,1,6,5,1,7,5,1,8,5,1,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1 } },
+    ['melee'] = { cols = 16, rows = 8, cells = { 6,1,1,7,1,2,8,1,1,9,1,1,10,1,2,11,1,2,12,1,1,13,1,1,14,1,1,0,2,1,1,2,1,2,2,1,3,2,2,4,2,2,5,2,2,6,2,2,7,2,2,8,2,3,9,2,2,10,2,2,11,2,2,12,2,1,13,2,1,14,2,1,15,2,1,0,3,1,1,3,1,2,3,1,3,3,2,4,3,2,5,3,2,6,3,1,7,3,2,8,3,3,9,3,2,10,3,2,11,3,2,12,3,1,13,3,1,14,3,1,15,3,1,0,4,1,1,4,1,2,4,1,3,4,2,4,4,2,5,4,2,6,4,1,7,4,2,8,4,2,9,4,2,10,4,2,11,4,2,12,4,2,13,4,1,14,4,1,15,4,1,0,5,1,1,5,1,2,5,1,3,5,2,4,5,2,5,5,2,6,5,1,7,5,1,8,5,1,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1 } },
+    ['orbital'] = { cols = 16, rows = 8, cells = { 8,1,1,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,0,2,1,1,2,1,2,2,1,3,2,1,4,2,1,5,2,1,6,2,1,7,2,2,8,2,2,9,2,1,10,2,1,11,2,1,12,2,1,13,2,1,14,2,2,15,2,2,0,3,2,1,3,2,2,3,1,3,3,1,4,3,1,5,3,1,6,3,2,7,3,2,8,3,2,9,3,2,10,3,1,11,3,1,12,3,1,13,3,1,14,3,1,15,3,2,0,4,2,1,4,2,2,4,1,3,4,1,4,4,1,5,4,1,6,4,2,7,4,2,8,4,2,9,4,2,10,4,1,11,4,1,12,4,1,13,4,1,14,4,1,15,4,2,0,5,2,1,5,2,2,5,1,3,5,1,4,5,1,5,5,1,6,5,1,7,5,2,8,5,2,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1,7,6,1,8,6,1 } },
+    ['pdw'] = { cols = 16, rows = 8, cells = { 6,1,1,7,1,1,8,1,1,9,1,2,10,1,1,11,1,2,12,1,1,13,1,2,14,1,1,0,2,1,1,2,2,2,2,1,3,2,2,4,2,2,5,2,2,6,2,2,7,2,3,8,2,3,9,2,3,10,2,1,11,2,1,12,2,2,13,2,1,14,2,2,15,2,1,0,3,1,1,3,2,2,3,1,3,3,2,4,3,1,5,3,1,6,3,1,7,3,2,8,3,3,9,3,3,10,3,2,11,3,1,12,3,2,13,3,1,14,3,2,15,3,1,0,4,1,1,4,2,2,4,1,3,4,2,4,4,1,5,4,1,6,4,1,7,4,1,8,4,2,9,4,2,10,4,2,11,4,1,12,4,2,13,4,1,14,4,2,15,4,1,0,5,1,1,5,2,2,5,1,3,5,2,4,5,1,5,5,1,6,5,1,7,5,1,8,5,1,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,2,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1 } },
+    ['sentry'] = { cols = 16, rows = 8, cells = { 7,1,2,8,1,2,9,1,1,10,1,1,11,1,1,12,1,1,13,1,1,14,1,1,15,1,1,0,2,1,1,2,1,2,2,1,3,2,1,4,2,1,5,2,1,6,2,2,7,2,2,8,2,2,9,2,2,10,2,1,11,2,1,12,2,1,13,2,1,14,2,1,15,2,2,0,3,2,1,3,1,2,3,1,3,3,1,4,3,1,5,3,2,6,3,2,7,3,2,8,3,2,9,3,2,10,3,2,11,3,1,12,3,1,13,3,1,14,3,1,15,3,2,0,4,2,1,4,1,2,4,1,3,4,1,4,4,1,5,4,2,6,4,2,7,4,2,8,4,2,9,4,2,10,4,2,11,4,1,12,4,1,13,4,1,14,4,1,15,4,2,0,5,2,1,5,1,2,5,1,3,5,1,4,5,1,5,5,1,6,5,2,7,5,2,8,5,2,9,5,2,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1,7,6,1,8,6,1 } },
+    ['shotgun'] = { cols = 16, rows = 8, cells = { 6,1,1,7,1,1,8,1,1,9,1,1,10,1,1,11,1,1,12,1,2,13,1,1,14,1,2,0,2,1,1,2,1,2,2,2,3,2,2,4,2,2,5,2,1,6,2,2,7,2,3,8,2,4,9,2,3,10,2,2,11,2,2,12,2,2,13,2,1,14,2,1,15,2,1,0,3,1,1,3,1,2,3,2,3,3,2,4,3,2,5,3,1,6,3,1,7,3,1,8,3,3,9,3,3,10,3,2,11,3,2,12,3,2,13,3,2,14,3,1,15,3,1,0,4,1,1,4,1,2,4,2,3,4,2,4,4,2,5,4,1,6,4,1,7,4,1,8,4,1,9,4,2,10,4,1,11,4,2,12,4,1,13,4,2,14,4,1,15,4,1,0,5,1,1,5,1,2,5,2,3,5,1,4,5,2,5,5,1,6,5,1,7,5,1,8,5,1,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1 } },
+    ['support_weapon'] = { cols = 16, rows = 8, cells = { 6,1,1,7,1,1,8,1,1,9,1,1,10,1,2,11,1,2,12,1,2,13,1,1,14,1,1,0,2,1,1,2,1,2,2,1,3,2,2,4,2,3,5,2,2,6,2,2,7,2,2,8,2,3,9,2,2,10,2,2,11,2,2,12,2,2,13,2,1,14,2,1,15,2,1,0,3,1,1,3,1,2,3,2,3,3,2,4,3,2,5,3,2,6,3,1,7,3,1,8,3,2,9,3,3,10,3,2,11,3,2,12,3,2,13,3,1,14,3,1,15,3,1,0,4,1,1,4,1,2,4,2,3,4,2,4,4,2,5,4,2,6,4,1,7,4,1,8,4,1,9,4,2,10,4,2,11,4,2,12,4,2,13,4,1,14,4,1,15,4,1,0,5,1,1,5,1,2,5,1,3,5,2,4,5,2,5,5,2,6,5,1,7,5,1,8,5,1,9,5,1,10,5,1,11,5,1,12,5,1,13,5,1,14,5,1,15,5,1,0,6,1,1,6,1,2,6,1,3,6,1,4,6,1,5,6,1,6,6,1 } },
+},
 }
 
 local UI = {
     cv_feed = nil,
+    cv_killfeed = nil,
     cv_hit = nil,
     cv_ribbon = nil,
     cv_strat = nil,
@@ -286,6 +334,7 @@ local I18N = {
         stratagem = '战略配备',
         melee = '近战',
         strat_ready_fmt = '%s就绪',
+        helldiver = '绝地潜兵',
     },
     zh_tw = {
         enemy_killed = '敵人擊斃',
@@ -306,6 +355,7 @@ local I18N = {
         stratagem = '戰略配備',
         melee = '近戰',
         strat_ready_fmt = '%s就緒',
+        helldiver = '絕地潛兵',
     },
     en = {
         enemy_killed = 'ENEMY KILLED',
@@ -326,6 +376,7 @@ local I18N = {
         stratagem = 'STRATAGEM',
         melee = 'MELEE',
         strat_ready_fmt = '%s READY',
+        helldiver = 'HELLDIVER',
     },
 }
 
@@ -1554,7 +1605,7 @@ local function log_audio(msg, is_error)
     ST.audio_err_logs = ST.audio_err_logs + 1
     pcall(function()
         if type(io) ~= 'table' or type(io.open) ~= 'function' then return end
-        local f = io.open('bf4_killfeed_audio.log', 'ab')
+        local f = io.open('bf3_killfeed_audio.log', 'ab')
         if f then
             local ts = (type(os) == 'table' and type(os.date) == 'function') and os.date('%H:%M:%S ') or ''
             f:write(ts .. tostring(msg) .. '\n')
@@ -1571,7 +1622,7 @@ function UTIL.drive_audio()
         if ST.audio_check_acc < 1.0 then return end
         ST.audio_check_acc = 0
     end
-    local ns = 'bf4_killfeed'
+    local ns = 'bf3_killfeed'
 
     if ST.audio_reg ~= A then
         if ST.clock < ST.audio_retry_at then return end
@@ -1589,7 +1640,7 @@ function UTIL.drive_audio()
             ST.audio_retry_at = ST.clock + 2.0
             return
         end
-        local ok_pool, pool_res, pool_err = pcall(A.pool, ns, { kill = 3, hit = 2, ribbon = 1, strat = 2 })
+        local ok_pool, pool_res, pool_err = pcall(A.pool, ns, { kill = 6, hit = 3, ribbon = 2, strat = 2 })
         if not (ok_pool and pool_res) then
             local msg = tostring(pool_err or pool_res)
             ST.audio_err = 'pool:' .. msg
@@ -1738,7 +1789,7 @@ function UTIL.play_sfx(key, role, vol_scale)
     end
     local play_key = key
     if type(A.ready) == 'function' then
-        local ok_r, rdy = pcall(A.ready, 'bf4_killfeed', play_key)
+        local ok_r, rdy = pcall(A.ready, 'bf3_killfeed', play_key)
         if not (ok_r and rdy == true) then
             if string.sub(play_key, 1, 10) == 'kill_body:' then
                 play_key = 'kill_body:1'
@@ -1749,7 +1800,7 @@ function UTIL.play_sfx(key, role, vol_scale)
     end
     local vol = math.floor(UTIL.clamp(CFG.sfx_volume * (vol_scale or 1.0), 0, 100) + 0.5)
     if vol <= 0 then return false end
-    local ok, played = pcall(A.play, 'bf4_killfeed', play_key, { role = role or 'kill', volume = vol })
+    local ok, played = pcall(A.play, 'bf3_killfeed', play_key, { role = role or 'kill', volume = vol })
     if ST.audio_log_plays < 5 then
         ST.audio_log_plays = ST.audio_log_plays + 1
         log_audio('play #' .. tostring(ST.audio_log_plays) .. ' key=' .. tostring(play_key) .. ' vol=' .. tostring(vol) .. ' ok=' .. tostring(ok) .. ' played=' .. tostring(played))
@@ -1914,6 +1965,11 @@ function UTIL.clear_canvases()
         ST.feed_cleared = true
         ST.feed_sig = ''
     end
+    if UI.cv_killfeed and not ST.kf_cleared then
+        pcall(function() UI.cv_killfeed:clear() end)
+        ST.kf_cleared = true
+        ST.kf_sig = ''
+    end
     if UI.cv_hit and not ST.hit_cleared then
         pcall(function() UI.cv_hit:clear() end)
         ST.hit_cleared = true
@@ -1936,6 +1992,10 @@ function UTIL.drop_canvases()
         pcall(function() UI.cv_feed:destroy() end)
         UI.cv_feed = nil
     end
+    if UI.cv_killfeed then
+        pcall(function() UI.cv_killfeed:destroy() end)
+        UI.cv_killfeed = nil
+    end
     if UI.cv_hit then
         pcall(function() UI.cv_hit:destroy() end)
         UI.cv_hit = nil
@@ -1950,11 +2010,13 @@ function UTIL.drop_canvases()
     end
     ST.gui_ref = nil
     ST.feed_cleared = true
+    ST.kf_cleared = true
     ST.hit_cleared = true
     ST.ribbon_cleared = true
     ST.strat_cleared = true
     ST.feed_sig = ''
     ST.feed_struct_sig = ''
+    ST.kf_sig = ''
     ST.hit_sig = ''
     ST.ribbon_sig = ''
     ST.strat_sig = ''
@@ -1980,18 +2042,22 @@ function UTIL.ensure_canvases()
     if not api or (api.api or 0) < 1 or type(api.canvas) ~= 'function' then
         return false
     end
-    if UI.cv_feed and UI.cv_hit and UI.cv_ribbon and UI.cv_strat then
+    if UI.cv_feed and UI.cv_killfeed and UI.cv_hit and UI.cv_ribbon and UI.cv_strat then
         if ST.canvas_check_acc < 1.0 then
             return true
         end
         ST.canvas_check_acc = 0
     end
-    if (UI.cv_feed and not canvas_healthy(UI.cv_feed)) or (UI.cv_hit and not canvas_healthy(UI.cv_hit)) or (UI.cv_ribbon and not canvas_healthy(UI.cv_ribbon)) or (UI.cv_strat and not canvas_healthy(UI.cv_strat)) then
+    if (UI.cv_feed and not canvas_healthy(UI.cv_feed)) or (UI.cv_killfeed and not canvas_healthy(UI.cv_killfeed)) or (UI.cv_hit and not canvas_healthy(UI.cv_hit)) or (UI.cv_ribbon and not canvas_healthy(UI.cv_ribbon)) or (UI.cv_strat and not canvas_healthy(UI.cv_strat)) then
         UTIL.drop_canvases()
     end
     if not UI.cv_feed then
         local ok, c = pcall(api.canvas, { layer = 72, units = 'reference' })
         if ok and c then UI.cv_feed = c end
+    end
+    if not UI.cv_killfeed then
+        local ok, c = pcall(api.canvas, { layer = 73, units = 'reference' })
+        if ok and c then UI.cv_killfeed = c end
     end
     if not UI.cv_hit then
         local ok, c = pcall(api.canvas, { layer = 76, units = 'reference' })
@@ -2005,7 +2071,7 @@ function UTIL.ensure_canvases()
         local ok, c = pcall(api.canvas, { layer = 75, units = 'reference' })
         if ok and c then UI.cv_strat = c end
     end
-    if UI.cv_feed or UI.cv_hit or UI.cv_ribbon or UI.cv_strat then
+    if UI.cv_feed or UI.cv_killfeed or UI.cv_hit or UI.cv_ribbon or UI.cv_strat then
         ST.gui_ref = api
     end
     return UI.cv_feed ~= nil
@@ -2020,6 +2086,13 @@ function UTIL.reset_runtime()
     ST.lines = {}
     ST.queue = {}
     ST.queue_timer = 0
+    ST.kf_lines = {}
+    ST.kf_sig = ''
+    ST.cached_player_name = nil
+    ST.cached_player_name_at = -10
+    ST.glow_active = false
+    ST.glow_has_target = false
+    ST.glow_alpha = 0
     ST.hit_timer = 0
     ST.hit_is_kill = false
     ST.hit_debounce = 0
@@ -3038,10 +3111,82 @@ function UTIL.resolve_weapon(ev, D)
     return T('primary')
 end
 
+function UTIL.get_player_name(D)
+    if CFG.player_name_override and CFG.player_name_override ~= '' then
+        return CFG.player_name_override
+    end
+    if CFG.player_name_mode == 'short' then
+        local l = get_lang()
+        return (l == 'en') and 'YOU' or '你'
+    end
+    if CFG.player_name_mode == 'title' then
+        return T('helldiver')
+    end
+    if ST.cached_player_name and (ST.clock - ST.cached_player_name_at) < 10.0 then
+        return ST.cached_player_name
+    end
+    local found = nil
+    if D and type(D.player) == 'function' then
+        local ok_p, pl = pcall(D.player)
+        if ok_p and type(pl) == 'table' then
+            local cand = pl.name or pl.display_name or pl.callsign or pl.player_name
+            if type(cand) == 'string' and cand ~= '' then
+                found = cand
+            end
+        end
+    end
+    if found then
+        ST.cached_player_name = found
+        ST.cached_player_name_at = ST.clock
+        return found
+    end
+    return T('helldiver')
+end
+
+function UTIL.push_killfeed(player_name, weapon_name, enemy_name, resolved_by_credit, kill_id)
+    if not CFG.kf_enabled then return nil end
+    local pname = tostring(player_name or T('helldiver'))
+    local wname = tostring(weapon_name or T('primary'))
+    local ename = tostring(enemy_name or T('hostile'))
+    ST.next_seq = ST.next_seq + 1
+    local rec = {
+        id = ST.next_seq,
+        kill_id = kill_id,
+        player = pname,
+        weapon = wname,
+        enemy = ename,
+        sep_l = ' [',
+        sep_r = '] ',
+        created_at = ST.clock,
+        hold_left = CFG.kf_hold_time or 2.0,
+        weapon_resolved_by_credit = resolved_by_credit and true or false,
+        y_cur = nil,
+        enter_alpha = 0.0,
+        exiting = false,
+        exit_alpha = 1.0,
+    }
+    ST.kf_lines[#ST.kf_lines + 1] = rec
+    local max_kf = math.max(1, math.floor(CFG.kf_max_lines or 5))
+    local active_n = 0
+    for i = #ST.kf_lines, 1, -1 do
+        local ln = ST.kf_lines[i]
+        if not ln.exiting then
+            active_n = active_n + 1
+            if active_n > max_kf then
+                ln.exiting = true
+            end
+        end
+    end
+    ST.kf_sig = ''
+    return rec
+end
+
 function UTIL.push_line(label, pts, is_bonus, color, phase2_info, resolved_by_credit, kill_id)
     local score_str = (pts and pts > 0) and tostring(pts) or ''
     local full = score_str ~= '' and (label .. '  ' .. score_str) or label
     local chars = UTIL.utf8_chars(full)
+    local is_b = is_bonus and true or false
+    local line_hold = is_b and (CFG.bonus_hold_time or 1.6) or (CFG.hold_time or 3.2)
     ST.next_seq = ST.next_seq + 1
     local entry = {
         id = ST.next_seq,
@@ -3053,31 +3198,18 @@ function UTIL.push_line(label, pts, is_bonus, color, phase2_info, resolved_by_cr
         total_chars = #chars,
         revealed = 0,
         type_acc = 0,
-        cursor_after = 0.30,
-        is_bonus = is_bonus and true or false,
-        color = color or { 244, 249, 255 },
-        phase = 1,
-        phase_delay = CFG.phase_delay,
+        is_bonus = is_b,
+        color = color or (is_b and PAT.col_bf3_bonus or PAT.col_bf3_main),
         phase2 = phase2_info,
         created_at = ST.clock,
+        hold_left = line_hold,
         weapon_resolved_by_credit = resolved_by_credit and true or false,
         y_cur = nil,
-        enter_alpha = 0,
+        enter_alpha = 1.0,
         exiting = false,
-        exit_alpha = 1.0,
-        erasing = false,
-        erase_acc = 0,
+        exit_p = 0.0,
     }
     ST.queue[#ST.queue + 1] = entry
-    ST.score_hold = CFG.hold_time
-    for i = 1, #ST.lines do
-        local ln = ST.lines[i]
-        if not ln.exiting and ln.erasing then
-            ln.erasing = false
-            ln.erase_acc = 0
-            ln.revealed = ln.total_chars
-        end
-    end
     return entry
 end
 
@@ -3085,35 +3217,26 @@ function UTIL.pop_next_queued()
     if #ST.queue == 0 then return end
     local entry = table.remove(ST.queue, 1)
     local base_y = ST.last_sh * CFG.feed_y_frac
-    local row_gap = 25 * CFG.feed_scale
-    local dir = (CFG.feed_order == 'top') and 1 or -1
-    entry.y_cur = base_y - dir * row_gap * 0.85
-    entry.enter_alpha = 0.05
+    entry.y_cur = base_y - 12 * CFG.feed_scale
+    -- Newest at top of Score Feed
     table.insert(ST.lines, 1, entry)
 
     if entry.pts and entry.pts > 0 then
         ST.score_total = ST.score_total + entry.pts
         ST.score_pulse = 0.24
     end
-    ST.score_hold = CFG.hold_time
 
     local active_count = 0
     for i = 1, #ST.lines do
         local ln = ST.lines[i]
         if not ln.exiting then
-            if ln.erasing then
-                ln.erasing = false
-                ln.erase_acc = 0
-                ln.revealed = ln.total_chars
-            end
             active_count = active_count + 1
             if active_count > CFG.max_lines then
                 ln.exiting = true
-                ln.erasing = true
-                ln.erase_acc = 0
             end
         end
     end
+    ST.feed_sig = ''
 end
 
 function UTIL.make_phase2(weapon_name, enemy_name)
@@ -3142,16 +3265,21 @@ function UTIL.patch_recent_weapon(weapon_name, count)
         for i = start_i, end_i, step do
             if remaining <= 0 then break end
             local ln = list[i]
-            if (ln.phase == 1 or ln.phase == 2) and ln.phase2 ~= nil and not ln.weapon_resolved_by_credit
+            if not ln.is_bonus and ln.phase2 ~= nil and not ln.weapon_resolved_by_credit
                and (ST.clock - (ln.created_at or 0)) <= 1.50 then
                 ln.phase2 = UTIL.make_phase2(weapon_name, ln.phase2.enemy)
-                if ln.phase == 2 then
-                    ln.full = ln.phase2.full
-                    ln.chars = ln.phase2.chars
-                    ln.total_chars = #ln.chars
-                    ln.revealed = ln.total_chars
-                end
                 ln.weapon_resolved_by_credit = true
+                if ln.kill_id ~= nil then
+                    for k = #ST.kf_lines, 1, -1 do
+                        local kl = ST.kf_lines[k]
+                        if kl.kill_id == ln.kill_id and not kl.weapon_resolved_by_credit then
+                            kl.weapon = weapon_name
+                            kl.weapon_resolved_by_credit = true
+                            ST.kf_sig = ''
+                            break
+                        end
+                    end
+                end
                 local new_rid = UTIL.classify_ribbon_weapon(weapon_name, weapon_name)
                 if ln.ribbon_fallback_melee or (ln.ribbon_credited_id ~= new_rid) then
                     if ln.ribbon_credited_id and ST.ribbon_progress[ln.ribbon_credited_id] then
@@ -3174,7 +3302,7 @@ function UTIL.patch_recent_weapon(weapon_name, count)
     end
     try_list(ST.queue, true)
     if remaining > 0 then
-        try_list(ST.lines, false)
+        try_list(ST.lines, true)
     end
 end
 
@@ -3678,30 +3806,31 @@ function UTIL.emit_kill(ev, D, resolved_weapon_override)
     UTIL.play_sfx(bank .. ':' .. tostring(step_idx), 'kill', 1.0)
 
     local kid = ST.kills
-    local main_line = UTIL.push_line(T('enemy_killed'), 100, false, PAT.col_white, phase2_info, resolved_weapon_override ~= nil, kid)
+    local main_line = UTIL.push_line(T('enemy_killed'), 100, false, PAT.col_bf3_main, phase2_info, resolved_weapon_override ~= nil, kid)
+    UTIL.push_killfeed(UTIL.get_player_name(D), weapon_name, enemy_name, resolved_weapon_override ~= nil, kid)
 
     local kill_score = 100
     if is_headshot then
         kill_score = kill_score + 25
-        UTIL.push_line(T('true_headshot'), 25, true, PAT.col_headshot, nil, false, kid)
+        UTIL.push_line(T('true_headshot'), 25, true, PAT.col_bf3_bonus, nil, false, kid)
     end
     if tier == 'elite' then
         kill_score = kill_score + 25
-        UTIL.push_line(T('headshot_bonus'), 25, true, PAT.col_elite, nil, false, kid)
+        UTIL.push_line(T('headshot_bonus'), 25, true, PAT.col_bf3_bonus, nil, false, kid)
     elseif tier == 'heavy' then
         kill_score = kill_score + 100
-        UTIL.push_line(T('vehicle_destroyed'), 100, true, PAT.col_heavy, nil, false, kid)
+        UTIL.push_line(T('vehicle_destroyed'), 100, false, PAT.col_bf3_main, nil, false, kid)
     end
 
     if ST.streak == 2 then
         kill_score = kill_score + 50
-        UTIL.push_line(T('double_kill'), 50, true, PAT.col_double, nil, false, kid)
+        UTIL.push_line(T('double_kill'), 50, true, PAT.col_bf3_bonus, nil, false, kid)
     elseif ST.streak == 3 then
         kill_score = kill_score + 100
-        UTIL.push_line(T('triple_kill'), 100, true, PAT.col_triple, nil, false, kid)
+        UTIL.push_line(T('triple_kill'), 100, true, PAT.col_bf3_bonus, nil, false, kid)
     elseif ST.streak >= 4 then
         kill_score = kill_score + 100
-        UTIL.push_line(string.format(T('multi_kill'), ST.streak), 100, true, PAT.col_multi, nil, false, kid)
+        UTIL.push_line(string.format(T('multi_kill'), ST.streak), 100, true, PAT.col_bf3_bonus, nil, false, kid)
     end
 
     if not ST.test_preview then
@@ -3847,7 +3976,7 @@ function UTIL.emit_structure_destroyed(ev, struct_key)
     ST.hit_dur = 0.32
     ST.hit_timer = ST.hit_dur
     UTIL.play_sfx('kill_head:' .. tostring(UTIL.clamp(math.max(1, ST.streak), 1, 9)), 'kill', 1.0)
-    UTIL.push_line(T(struct_key), 150, true, { 255, 205, 96 }, nil)
+    UTIL.push_line(T(struct_key), 150, false, PAT.col_bf3_main, nil)
     pcall(UTIL.hl_record_structure, struct_key)
     pcall(UTIL.track_ribbon_progress, 'mcom')
 end
@@ -4162,7 +4291,7 @@ function UTIL.on_entity_killed(ev, D)
             ST.logged_unknown_count = ST.logged_unknown_count + 1
             pcall(function()
                 if type(io) == 'table' and type(io.open) == 'function' then
-                    local f = io.open('bf4_killfeed_unknown.log', 'ab')
+                    local f = io.open('bf3_killfeed_unknown.log', 'ab')
                     if f then
                         f:write(string.format('type=%s mh=%s killer=%s\n', tkey, tostring(ev.max_health), tostring(ev.killer_name)))
                         f:close()
@@ -4317,7 +4446,7 @@ end
 
 function UTIL.on_bughole(ev)
     if not CFG.enabled or not ST.in_mission then return end
-    UTIL.push_line(T('nest_destroyed'), 150, true, { 255, 205, 96 }, nil)
+    UTIL.push_line(T('nest_destroyed'), 150, false, PAT.col_bf3_main, nil)
     pcall(UTIL.hl_record_structure, 'nest_destroyed')
     pcall(UTIL.track_ribbon_progress, 'mcom')
 end
@@ -4722,7 +4851,7 @@ function UTIL.lookup_stratagem_name(s, _D)
         ST.logged_unknown_count = ST.logged_unknown_count + 1
         pcall(function()
             if type(io) == 'table' and type(io.open) == 'function' then
-                local f = io.open('bf4_killfeed_unknown.log', 'ab')
+                local f = io.open('bf3_killfeed_unknown.log', 'ab')
                 if f then
                     f:write(string.format('stratagem type=%s name=%s id=%s\n',
                         tostring(s.type), tostring(raw_name), tostring(s.id)))
@@ -5079,7 +5208,7 @@ function UTIL.ensure_subscriptions(D)
             if not c_ok then
                 M.last_error = tostring(err)
             end
-        end, { owner = 'bf4_killfeed', id = 'bf4_kf_' .. id_suffix, priority = 50 })
+        end, { owner = 'bf3_killfeed', id = 'bf3_kf_' .. id_suffix, priority = 50 })
         if not s_ok or (type(handle) == 'table' and handle.state == 'rejected') then
             ok = false
         elseif handle ~= nil then
@@ -5105,7 +5234,7 @@ function UTIL.ensure_subscriptions(D)
         ST.subscribed = true
         ST.hub_ref = D
         if type(D.set_rate) == 'function' then
-            pcall(D.set_rate, 'entities', 4, 'bf4_killfeed')
+            pcall(D.set_rate, 'entities', 4, 'bf3_killfeed')
         end
     end
 end
@@ -5122,10 +5251,10 @@ end
 local LANG_CHOICES = { 'auto', 'zh_cn', 'zh_tw', 'en' }
 
 function UTIL.apply_option(key, val)
-    if key == 'bf4_kf_enabled' and type(val) == 'boolean' then
+    if key == 'bf3_kf_enabled' and type(val) == 'boolean' then
         CFG.enabled = val
         if not val then UTIL.reset_runtime() end
-    elseif key == 'bf4_kf_lang' then
+    elseif key == 'bf3_kf_lang' then
         local mapped = nil
         if type(val) == 'number' then
             mapped = LANG_CHOICES[math.floor(val)]
@@ -5142,73 +5271,98 @@ function UTIL.apply_option(key, val)
         if mapped and mapped ~= CFG.lang then
             CFG.lang = mapped
             ST.feed_sig = ''
+            ST.kf_sig = ''
         end
-    elseif key == 'bf4_kf_font_size' then
+    elseif key == 'bf3_kf_font_size' then
         local sc = UTIL.parse_mult(val, 0.7, 1.6, 1.0)
         if sc ~= CFG.feed_scale then
             CFG.feed_scale = sc
             ST.feed_sig = ''
         end
-    elseif key == 'bf4_kf_max_lines' then
+    elseif key == 'bf3_kf_max_lines' then
         local ml = math.floor(UTIL.parse_mult(val, 2, 12, 7) + 0.5)
         if ml ~= CFG.max_lines then
             CFG.max_lines = ml
             ST.feed_sig = ''
         end
-    elseif key == 'bf4_kf_anim_speed' then
+    elseif key == 'bf3_kf_anim_speed' then
         CFG.anim_mult = UTIL.parse_mult(val, 0.5, 3.0, 1.0)
-    elseif key == 'bf4_kf_exit_speed' then
+    elseif key == 'bf3_kf_exit_speed' then
         CFG.exit_mult = UTIL.parse_mult(val, 0.5, 3.0, 1.0)
-    elseif key == 'bf4_kf_show_arrow' and type(val) == 'boolean' then
-        if val ~= CFG.show_arrow then
-            CFG.show_arrow = val
-            ST.feed_sig = ''
-        end
-    elseif key == 'bf4_kf_y_pos' then
-        local yf = UTIL.parse_mult(val, 0.55, 0.85, 0.71)
+    elseif key == 'bf3_kf_y_pos' then
+        local yf = UTIL.parse_mult(val, 0.45, 0.80, 0.62)
         if yf ~= CFG.feed_y_frac then
             CFG.feed_y_frac = yf
             ST.feed_sig = ''
         end
-    elseif key == 'bf4_kf_feed_order' then
-        local next_ord = CFG.feed_order
-        if val == 2 or val == 'top' then
-            next_ord = 'top'
-        elseif val == 1 or val == 'bottom' then
-            next_ord = 'bottom'
-        elseif type(val) == 'string' then
-            local low = string.lower(val)
-            if string.find(low, 'top', 1, true) or string.find(val, '上', 1, true) then
-                next_ord = 'top'
-            elseif string.find(low, 'bottom', 1, true) or string.find(val, '下', 1, true) then
-                next_ord = 'bottom'
-            end
-        end
-        if next_ord ~= CFG.feed_order then
-            CFG.feed_order = next_ord
+    elseif key == 'bf3_kf_hold_time' then
+        CFG.hold_time = UTIL.parse_mult(val, 1.5, 6.0, 3.2)
+    elseif key == 'bf3_kf_bonus_hold_time' then
+        CFG.bonus_hold_time = UTIL.parse_mult(val, 0.8, 4.0, 1.6)
+    elseif key == 'bf3_kf_glow_enabled' and type(val) == 'boolean' then
+        if val ~= CFG.glow_enabled then
+            CFG.glow_enabled = val
             ST.feed_sig = ''
+            ST.ribbon_sig = ''
+            ST.strat_sig = ''
         end
-    elseif key == 'bf4_kf_crosshair' and type(val) == 'boolean' then
+    elseif key == 'bf3_kf_banner_enabled' and type(val) == 'boolean' then
+        CFG.kf_enabled = val
+        if not val and UI.cv_killfeed then
+            ST.kf_lines = {}
+            pcall(function() UI.cv_killfeed:clear() end)
+            ST.kf_cleared = true
+            ST.kf_sig = ''
+        end
+    elseif key == 'bf3_kf_banner_scale' then
+        local ksc = UTIL.parse_mult(val, 0.7, 1.5, 1.0)
+        if ksc ~= CFG.kf_scale then
+            CFG.kf_scale = ksc
+            ST.kf_sig = ''
+        end
+    elseif key == 'bf3_kf_banner_y' then
+        local kyf = UTIL.parse_mult(val, 0.72, 0.94, 0.84)
+        if kyf ~= CFG.kf_y_frac then
+            CFG.kf_y_frac = kyf
+            ST.kf_sig = ''
+        end
+    elseif key == 'bf3_kf_banner_hold' then
+        CFG.kf_hold_time = UTIL.parse_mult(val, 0.8, 4.0, 2.0)
+    elseif key == 'bf3_kf_player_name_mode' then
+        local next_mode = CFG.player_name_mode
+        if val == 1 or val == 'auto' then
+            next_mode = 'auto'
+        elseif val == 2 or val == 'title' then
+            next_mode = 'title'
+        elseif val == 3 or val == 'short' then
+            next_mode = 'short'
+        end
+        if next_mode ~= CFG.player_name_mode then
+            CFG.player_name_mode = next_mode
+            ST.cached_player_name = nil
+            ST.kf_sig = ''
+        end
+    elseif key == 'bf3_kf_crosshair' and type(val) == 'boolean' then
         CFG.crosshair_enabled = val
         if not val and UI.cv_hit then
             pcall(function() UI.cv_hit:clear() end)
             ST.hit_cleared = true
         end
-    elseif key == 'bf4_kf_follow_aim' and type(val) == 'boolean' then
+    elseif key == 'bf3_kf_follow_aim' and type(val) == 'boolean' then
         CFG.follow_aim = val
-    elseif key == 'bf4_kf_hitmarker_scale' then
+    elseif key == 'bf3_kf_hitmarker_scale' then
         local hsc = UTIL.parse_mult(val, 0.5, 2.0, 1.0)
         if hsc ~= CFG.hitmarker_scale then
             CFG.hitmarker_scale = hsc
             ST.hit_sig = ''
         end
-    elseif key == 'bf4_kf_sfx_enabled' and type(val) == 'boolean' then
+    elseif key == 'bf3_kf_sfx_enabled' and type(val) == 'boolean' then
         CFG.sfx_enabled = val
-    elseif key == 'bf4_kf_dot_sfx_enabled' and type(val) == 'boolean' then
+    elseif key == 'bf3_kf_dot_sfx_enabled' and type(val) == 'boolean' then
         CFG.dot_sfx_enabled = val
-    elseif key == 'bf4_kf_ribbon_sfx_enabled' and type(val) == 'boolean' then
+    elseif key == 'bf3_kf_ribbon_sfx_enabled' and type(val) == 'boolean' then
         CFG.ribbon_sfx_enabled = val
-    elseif key == 'bf4_kf_strat_ready_enabled' and type(val) == 'boolean' then
+    elseif key == 'bf3_kf_strat_ready_enabled' and type(val) == 'boolean' then
         CFG.strat_ready_enabled = val
         if not val and UI.cv_strat then
             ST.strat_active = nil
@@ -5217,28 +5371,28 @@ function UTIL.apply_option(key, val)
             ST.strat_cleared = true
             ST.strat_sig = ''
         end
-    elseif key == 'bf4_kf_mission_strat_ready' and type(val) == 'boolean' then
+    elseif key == 'bf3_kf_mission_strat_ready' and type(val) == 'boolean' then
         CFG.mission_strat_ready_enabled = val
-    elseif key == 'bf4_kf_strat_color_by_type' and type(val) == 'boolean' then
+    elseif key == 'bf3_kf_strat_color_by_type' and type(val) == 'boolean' then
         CFG.strat_color_by_type = val
         ST.strat_sig = ''
-    elseif key == 'bf4_kf_strat_scale' then
+    elseif key == 'bf3_kf_strat_scale' then
         local ssc = UTIL.parse_mult(val, 0.6, 1.6, 1.0)
         if ssc ~= CFG.strat_scale then
             CFG.strat_scale = ssc
             ST.strat_sig = ''
         end
-    elseif key == 'bf4_kf_strat_y' then
+    elseif key == 'bf3_kf_strat_y' then
         local syf = UTIL.parse_mult(val, 0.05, 0.45, 0.25)
         if syf ~= CFG.strat_y_frac then
             CFG.strat_y_frac = syf
             ST.strat_sig = ''
         end
-    elseif key == 'bf4_kf_strat_anim_speed' then
+    elseif key == 'bf3_kf_strat_anim_speed' then
         CFG.strat_anim_mult = UTIL.parse_mult(val, 0.5, 3.0, 1.0)
-    elseif key == 'bf4_kf_sfx_volume' then
+    elseif key == 'bf3_kf_sfx_volume' then
         CFG.sfx_volume = math.floor(UTIL.parse_mult(val, 0, 100, 80) + 0.5)
-    elseif key == 'bf4_kf_ribbons_enabled' and type(val) == 'boolean' then
+    elseif key == 'bf3_kf_ribbons_enabled' and type(val) == 'boolean' then
         CFG.ribbons_enabled = val
         if not val and UI.cv_ribbon then
             ST.ribbon_active = nil
@@ -5247,28 +5401,21 @@ function UTIL.apply_option(key, val)
             ST.ribbon_cleared = true
             ST.ribbon_sig = ''
         end
-    elseif key == 'bf4_kf_ribbon_scale' then
+    elseif key == 'bf3_kf_ribbon_scale' then
         local rsc = UTIL.parse_mult(val, 0.6, 1.6, 1.0)
         if rsc ~= CFG.ribbon_scale then
             CFG.ribbon_scale = rsc
             ST.ribbon_sig = ''
         end
-    elseif key == 'bf4_kf_ribbon_y' then
-        local ryf = UTIL.parse_mult(val, 0.08, 0.35, 0.16)
+    elseif key == 'bf3_kf_ribbon_y' then
+        local ryf = UTIL.parse_mult(val, 0.08, 0.35, 0.15)
         if ryf ~= CFG.ribbon_y_frac then
             CFG.ribbon_y_frac = ryf
             ST.ribbon_sig = ''
         end
-    elseif key == 'bf4_kf_helllog_export' and type(val) == 'boolean' then
+    elseif key == 'bf3_kf_helllog_export' and type(val) == 'boolean' then
         CFG.helllog_export = val
-    elseif key == 'bf4_kf_crt_enabled' and type(val) == 'boolean' then
-        if val ~= CFG.crt_enabled then
-            CFG.crt_enabled = val
-            ST.feed_sig = ''
-            ST.ribbon_sig = ''
-            ST.strat_sig = ''
-        end
-    elseif key == 'bf4_kf_test_preview' and type(val) == 'boolean' then
+    elseif key == 'bf3_kf_test_preview' and type(val) == 'boolean' then
         if val ~= ST.test_preview then
             ST.test_preview = val
             ST.preview_timer = 0
@@ -5310,355 +5457,43 @@ function UTIL.register_options(context)
         if l == 'zh_tw' then return tw_s end
         return en_s
     end
-    local mod_title = tr('BF4 Kill Feedback', 'BF4 击杀反馈', 'BF4 擊殺回饋')
+    local mod_title = tr('BF3 Kill Feedback', 'BF3 击杀反馈', 'BF3 擊殺回饋')
+    local mod_id = 'mods/local/bf3_killfeed'
 
     local defs = {
-        {
-            id = 'bf4_kf_enabled',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('Enable Kill Feedback', '启用击杀反馈', '啟用擊殺回饋'),
-                description = tr('Master switch for BF4 kill feed and hitmarkers.', '总开关：战地4风格击杀得分条与准星反馈。', '總開關：戰地4風格擊殺得分條與準星回饋。'),
-                default = true,
-            },
-        },
-        {
-            id = 'bf4_kf_lang',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'choice',
-                label = tr('Language (SC/TC/EN)', '简繁英切换', '簡繁英切換'),
-                description = tr('Switch feed text language: Auto / SC / TC / EN.', '切换击杀信息语言：自动 / 简体中文 / 繁體中文 / English。', '切換擊殺訊息語言：自動 / 簡體中文 / 繁體中文 / English。'),
-                choices = { tr('Auto', '自动', '自動'), tr('SC', '简体中文', '简体中文'), tr('TC', '繁體中文', '繁體中文'), tr('EN', 'English', 'English') },
-                default = 1,
-            },
-        },
-        {
-            id = 'bf4_kf_font_size',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'slider',
-                label = tr('Font Size Scale', '字体大小', '字體大小'),
-                description = tr('Scale the bottom kill feed text and score counter.', '调整底部击杀信息与得分的字体大小倍率。', '調整底部擊殺訊息與得分的字體大小倍率。'),
-                min = 0.7,
-                max = 1.6,
-                step = 0.05,
-                default = 1.0,
-            },
-        },
-        {
-            id = 'bf4_kf_max_lines',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'slider',
-                label = tr('Max Feed Lines', '总显示行数', '總顯示行數'),
-                description = tr('Maximum number of visible kill/bonus feed lines (2 - 12).', '调整底部击杀反馈最多同时显示的总行数（2 ~ 12）。', '調整底部擊殺回饋最多同時顯示的總行數（2 ~ 12）。'),
-                min = 2,
-                max = 12,
-                step = 1,
-                default = 7,
-            },
-        },
-        {
-            id = 'bf4_kf_anim_speed',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'slider',
-                label = tr('Appear Animation Speed', '出现动画速度', '出現動畫速度'),
-                description = tr('Adjust typewriter printing, phase transition, and scroll-in speed.', '调整打字机打印、阶段变形与滚动出现的动画速度。', '調整打字機列印、階段變形與捲動出現的動畫速度。'),
-                min = 0.5,
-                max = 3.0,
-                step = 0.1,
-                default = 1.0,
-            },
-        },
-        {
-            id = 'bf4_kf_exit_speed',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'slider',
-                label = tr('Disappear Animation Speed', '消失动画速度', '消失動畫速度'),
-                description = tr('Adjust reverse cursor erase and fade-out speed.', '调整光标自右向左擦除与淡出消失的动画速度。', '調整游標自右向左擦除與淡出消失的動畫速度。'),
-                min = 0.5,
-                max = 3.0,
-                step = 0.1,
-                default = 1.0,
-            },
-        },
-        {
-            id = 'bf4_kf_show_arrow',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('Score Arrow Icon', '小箭头标志', '小箭頭標誌'),
-                description = tr('Show the BF4 gold upward arrow icon after each score line.', '在每条得分行末尾显示战地4金色小箭头标志。', '在每條得分行末尾顯示戰地4金色小箭頭標誌。'),
-                default = true,
-            },
-        },
-        {
-            id = 'bf4_kf_y_pos',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'slider',
-                label = tr('Vertical Position', '垂直位置', '垂直位置'),
-                description = tr('Vertical anchor position on screen (0.55 higher - 0.85 lower).', '调整击杀反馈在屏幕下方的垂直高度（0.55 偏高 ~ 0.85 偏低）。', '調整擊殺回饋在螢幕下方的垂直高度（0.55 偏高 ~ 0.85 偏低）。'),
-                min = 0.55,
-                max = 0.85,
-                step = 0.01,
-                default = 0.71,
-            },
-        },
-        {
-            id = 'bf4_kf_feed_order',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'choice',
-                label = tr('Feed Stack Order', '击杀反馈排序方向', '擊殺回饋排序方向'),
-                description = tr('Choose whether the newest kill line appears at the bottom (stacking upward) or at the top (stacking downward).', '选择最新击杀反馈显示在最下方（向上滚动）还是最上方（向下滚动）。', '選擇最新擊殺回饋顯示在最下方（向上捲動）還是最上方（向下捲動）。'),
-                choices = { tr('Newest at Bottom', '最下为最新', '最下為最新'), tr('Newest at Top', '最上为最新', '最上為最新') },
-                default = 1,
-            },
-        },
-        {
-            id = 'bf4_kf_crosshair',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('Crosshair Hit/Killmarker', '准星命中/击杀反馈', '準星命中/擊殺回饋'),
-                description = tr('Show white hitmarker on hit and red marker on kill.', '命中时显示白色准星标记，击杀时显示红色外弹标记。', '命中時顯示白色準星標記，擊殺時顯示紅色外彈標記。'),
-                default = true,
-            },
-        },
-        {
-            id = 'bf4_kf_follow_aim',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('Hitmarker Follow Aim', '准星反馈跟随瞄准点', '準星回饋跟隨瞄準點'),
-                description = tr('Follow dynamic aim reticle instead of fixed screen center.', '跟随动态瞄准准星位置而非固定屏幕正中。', '跟隨動態瞄準準星位置而非固定螢幕正中。'),
-                default = true,
-            },
-        },
-        {
-            id = 'bf4_kf_hitmarker_scale',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'slider',
-                label = tr('Hitmarker Size', '命中反馈大小', '命中回饋大小'),
-                description = tr('Scale the crosshair hit and killmarker size (0.5 - 2.0).', '调整准星命中与击杀反馈标记的大小倍率（0.5 ~ 2.0）。', '調整準星命中與擊殺回饋標記的大小倍率（0.5 ~ 2.0）。'),
-                min = 0.5,
-                max = 2.0,
-                step = 0.05,
-                default = 1.0,
-            },
-        },
-        {
-            id = 'bf4_kf_sfx_enabled',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('Kill & Hit SFX', '击杀/命中音效', '擊殺/命中音效'),
-                description = tr('Play BF2042 kill and hit sounds with up to 8-step streak pitch-up.', '播放战地2042击杀与命中音效，连杀时音效尾段自动升调（最多8级）。', '播放戰地2042擊殺與命中音效，連殺時音效尾段自動升調（最多8級）。'),
-                default = true,
-            },
-        },
-        {
-            id = 'bf4_kf_dot_sfx_enabled',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('DoT Hit SFX (Fire / Gas)', '持续性伤害音效（火/毒）', '持續性傷害音效（火/毒）'),
-                description = tr('Play hit SFX on fire/gas damage-over-time ticks (disable to mute DoT ticks).', '燃烧、毒气等持续性伤害跳字时是否播放命中音效（关闭可屏蔽持续伤害音效）。', '燃燒、毒氣等持續性傷害跳字時是否播放命中音效（關閉可屏蔽持續傷害音效）。'),
-                default = true,
-            },
-        },
-        {
-            id = 'bf4_kf_ribbon_sfx_enabled',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('Ribbon SFX', '勋带音效', '勳帶音效'),
-                description = tr('Play sound effect when a BF4 ribbon is awarded.', '获得战地4勋带时播放提示音效。', '獲得戰地4勳帶時播放提示音效。'),
-                default = true,
-            },
-        },
-        {
-            id = 'bf4_kf_strat_ready_enabled',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('Stratagem Ready Alert & SFX', '战备就绪提示与音效', '戰備就緒提示與音效'),
-                description = tr('Play 5s cooldown countdown SFX and show a top-screen ready banner when carried stratagems finish recharging.', '携带的战备冷却最后5秒播放倒数音效，就绪时在屏幕上方打印提示并播放就绪音效。', '攜帶的戰略配備冷卻最後5秒播放倒數音效，就緒時在螢幕上方列印提示並播放就緒音效。'),
-                default = true,
-            },
-        },
-        {
-            id = 'bf4_kf_mission_strat_ready',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('Mission Stratagem Ready Alert', '任务战备就绪提示', '任務戰略配備就緒提示'),
-                description = tr('Also alert for mission stratagems: Reinforce (after depletion), Resupply, Hellbomb, Mission Portable Hellbomb Backpack, and SEAF Artillery.', '同时为任务战备显示就绪提示与倒数音效：增援（耗尽后冷却）、重新补给、地狱火炸弹、任务地狱火背包、SEAF大炮。', '同時為任務戰略配備顯示就緒提示與倒數音效：增援（耗盡後冷卻）、重新補給、地獄火炸彈、任務地獄火背包、SEAF大砲。'),
-                default = true,
-            },
-        },
-        {
-            id = 'bf4_kf_strat_color_by_type',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('Color Stratagem Alert by Type', '战备就绪文字按图标分色', '戰備就緒文字按圖示分色'),
-                description = tr('Color stratagem ready text by icon category: Yellow (Mission), Green (Mines/Sentries), Blue (Support/Backpacks), Red (Eagle/Orbital).', '按战备图标颜色显示就绪文字：任务类黄色、地雷/哨戒炮绿色、背包/支援武器/载具蓝色、飞鹰/轨道攻击红色。', '按戰略配備圖示顏色顯示就緒文字：任務類黃色、地雷/哨戒砲綠色、背包/支援武器/載具藍色、飛鷹/軌道攻擊紅色。'),
-                default = true,
-            },
-        },
-        {
-            id = 'bf4_kf_strat_scale',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'slider',
-                label = tr('Stratagem Ready Size', '战备就绪字体大小', '戰備就緒字體大小'),
-                description = tr('Scale the top-screen stratagem ready subtitle size (0.6 - 1.6).', '调整屏幕上方战备就绪提示文字的缩放倍率（0.6 ~ 1.6）。', '調整螢幕上方戰備就緒提示文字的縮放倍率（0.6 ~ 1.6）。'),
-                min = 0.6,
-                max = 1.6,
-                step = 0.05,
-                default = 1.0,
-            },
-        },
-        {
-            id = 'bf4_kf_strat_y',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'slider',
-                label = tr('Stratagem Ready Vertical Position', '战备就绪垂直位置', '戰備就緒垂直位置'),
-                description = tr('Vertical anchor position for stratagem ready banner (0.05 higher - 0.45 lower).', '调整战备就绪提示在屏幕上方的垂直位置（0.05 偏高 ~ 0.45 偏低）。', '調整戰備就緒提示在螢幕上方的垂直位置（0.05 偏高 ~ 0.45 偏低）。'),
-                min = 0.05,
-                max = 0.45,
-                step = 0.01,
-                default = 0.25,
-            },
-        },
-        {
-            id = 'bf4_kf_strat_anim_speed',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'slider',
-                label = tr('Stratagem Ready Animation Speed', '战备就绪动画速度', '戰備就緒動畫速度'),
-                description = tr('Adjust typewriter print and fade-out speed for the stratagem ready banner (0.5 - 3.0).', '调整战备就绪提示的打印与淡出动画速度倍率（0.5 ~ 3.0）。', '調整戰備就緒提示的列印與淡出動畫速度倍率（0.5 ~ 3.0）。'),
-                min = 0.5,
-                max = 3.0,
-                step = 0.1,
-                default = 1.0,
-            },
-        },
-        {
-            id = 'bf4_kf_sfx_volume',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'slider',
-                label = tr('SFX Volume', '音效音量', '音效音量'),
-                description = tr('Adjust kill, hit, and ribbon sound effect volume (0 - 100).', '调整击杀、命中与勋带音效的播放音量（0 ~ 100）。', '調整擊殺、命中與勳帶音效的播放音量（0 ~ 100）。'),
-                min = 0,
-                max = 100,
-                step = 5,
-                default = 80,
-            },
-        },
-        {
-            id = 'bf4_kf_ribbons_enabled',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('BF4 Ribbons', '战地4 勋带提示', '戰地4 勳帶提示'),
-                description = tr('Show top-center BF4 ribbon banners when kill or destruction thresholds are reached.', '达成武器、配备或摧毁条件时在屏幕上方显示战地4勋带。', '達成武器、配備或摧毀條件時在螢幕上方顯示戰地4勳帶。'),
-                default = true,
-            },
-        },
-        {
-            id = 'bf4_kf_ribbon_scale',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'slider',
-                label = tr('Ribbon Scale', '勋带大小', '勳帶大小'),
-                description = tr('Scale the top-center BF4 ribbon icon and title.', '调整顶部勋带图标与名称的缩放倍率。', '調整頂部勳帶圖示與名稱的縮放倍率。'),
-                min = 0.6,
-                max = 1.6,
-                step = 0.05,
-                default = 1.0,
-            },
-        },
-        {
-            id = 'bf4_kf_ribbon_y',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'slider',
-                label = tr('Ribbon Vertical Position', '勋带垂直位置', '勳帶垂直位置'),
-                description = tr('Vertical anchor position for ribbon banners (0.08 higher - 0.35 lower).', '调整勋带在屏幕上方的垂直位置（0.08 偏高 ~ 0.35 偏低）。', '調整勳帶在螢幕上方的垂直位置（0.08 偏高 ~ 0.35 偏低）。'),
-                min = 0.08,
-                max = 0.35,
-                step = 0.01,
-                default = 0.16,
-            },
-        },
-        {
-            id = 'bf4_kf_helllog_export',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('HELLLOG Data Export', 'HELLLOG 数据导出', 'HELLLOG 資料匯出'),
-                description = tr('Export real-time mission telemetry (JSONL/JSON) to Documents\\HELLLOG for the HELLLOG companion app.', '将实时战绩数据（JSONL/JSON）导出到 文档\\HELLLOG，供外部 HELLLOG 战绩面板读取與彙整。', '將即時戰績資料（JSONL/JSON）匯出至 文件\\HELLLOG，供外部 HELLLOG 戰績面板讀取與彙整。'),
-                default = true,
-            },
-        },
-        {
-            id = 'bf4_kf_crt_enabled',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('CRT Phosphor Glow', 'CRT 荧光辉光特效', 'CRT 螢光輝光特效'),
-                description = tr('Apply multi-layer CRT phosphor glow and subtle RGB chromatic aberration to HUD text.', '为击杀得分条、勋带标题与战备就绪横幅启用多层 CRT 荧光辉光与微弱 RGB 色差效果。', '為擊殺得分條、勳帶標題與戰備就緒橫幅啟用多層 CRT 螢光輝光與微弱 RGB 色差效果。'),
-                default = true,
-            },
-        },
-        {
-            id = 'bf4_kf_test_preview',
-            spec = {
-                mod = mod_title,
-                mod_id = 'mods/local/bf4_killfeed',
-                type = 'toggle',
-                label = tr('Test Preview (Works on Ship)', '测试预览（船上可用）', '測試預覽（船上可用）'),
-                description = tr('Loop a sample 3-kill sequence to preview layout and verify HUD rendering.', '循环播放3连击杀示例，便于在船上或实战中调整位置与检查渲染。', '循環播放3連擊殺範例，便於在船上或實戰中調整位置與檢查渲染。'),
-                default = false,
-            },
-        },
+        { id = 'bf3_kf_enabled', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('Enable Kill Feedback', '启用击杀反馈', '啟用擊殺回饋'), description = tr('Master switch for BF3 kill feedback.', '总开关：战地3风格击杀得分条与底部击杀条。', '總開關：戰地3風格擊殺得分條與底部擊殺條。'), default = true } },
+        { id = 'bf3_kf_lang', spec = { mod = mod_title, mod_id = mod_id, type = 'choice', label = tr('Language (SC/TC/EN)', '简繁英切换', '簡繁英切換'), description = tr('Switch feed text language: Auto / SC / TC / EN.', '切换击杀信息语言：自动 / 简体中文 / 繁體中文 / English。', '切換擊殺訊息語言：自動 / 簡體中文 / 繁體中文 / English。'), choices = { tr('Auto', '自动', '自動'), tr('SC', '简体中文', '简体中文'), tr('TC', '繁體中文', '繁體中文'), tr('EN', 'English', 'English') }, default = 1 } },
+        { id = 'bf3_kf_font_size', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Score Feed Font Size', '得分条字体大小', '得分條字體大小'), description = tr('Scale the BF3 score feed text and burst total.', '调整战地3主得分条与本波总分字体倍率。', '調整戰地3主得分條與本波總分字體倍率。'), min = 0.7, max = 1.6, step = 0.05, default = 1.0 } },
+        { id = 'bf3_kf_max_lines', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Max Score Lines', '得分条最大行数', '得分條最大行數'), description = tr('Maximum visible BF3 score feed lines (2 - 12).', '主得分条最多同时显示的行数（2 ~ 12）。', '主得分條最多同時顯示的行數（2 ~ 12）。'), min = 2, max = 12, step = 1, default = 7 } },
+        { id = 'bf3_kf_y_pos', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Score Feed Vertical Position', '得分条垂直位置', '得分條垂直位置'), description = tr('Vertical anchor for the BF3 score feed (0.45 - 0.80).', '调整主得分条在屏幕上的垂直高度（0.45 ~ 0.80）。', '調整主得分條在螢幕上的垂直高度（0.45 ~ 0.80）。'), min = 0.45, max = 0.80, step = 0.01, default = 0.62 } },
+        { id = 'bf3_kf_hold_time', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Primary Score Hold Time', '主击杀词条停留时间', '主擊殺詞條停留時間'), description = tr('Hold duration in seconds for primary kills and objectives.', '敌人击毙、重型摧毁与目标摧毁词条停留秒数。', '敵人擊斃、重型摧毀與目標摧毀詞條停留秒數。'), min = 1.5, max = 6.0, step = 0.1, default = 3.2 } },
+        { id = 'bf3_kf_bonus_hold_time', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Bonus Line Hold Time', '小奖励词条停留时间', '小獎勵詞條停留時間'), description = tr('Shorter hold duration in seconds for bonus score lines.', '爆头、连杀等小奖励词条停留秒数（建议短于主击杀）。', '爆頭、連殺等小獎勵詞條停留秒數（建議短於主擊殺）。'), min = 0.8, max = 4.0, step = 0.1, default = 1.6 } },
+        { id = 'bf3_kf_anim_speed', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Appear Animation Speed', '出现动画速度', '出現動畫速度'), description = tr('Right-to-left print and slide speed multiplier.', '右到左逐字打印与滑移补位速度倍率。', '右到左逐字列印與滑移補位速度倍率。'), min = 0.5, max = 3.0, step = 0.1, default = 1.0 } },
+        { id = 'bf3_kf_exit_speed', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Exit Animation Speed', '消失动画速度', '消失動畫速度'), description = tr('Right-slide clip exit speed multiplier.', '向右划出裁切与淡出消失速度倍率。', '向右劃出裁切與淡出消失速度倍率。'), min = 0.5, max = 3.0, step = 0.1, default = 1.0 } },
+        { id = 'bf3_kf_glow_enabled', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('BF3 Blue Glow', 'BF3 蓝色光晕', 'BF3 藍色光暈'), description = tr('Enable wide BF3 blue glow on score feed, ribbons, and stratagem ready banner.', '为主得分条、勋带标题与战备就绪提示启用大范围蓝色光晕（底部击杀条始终无光效）。', '為主得分條、勳帶標題與戰備就緒提示啟用大範圍藍色光暈（底部擊殺條始終無光效）。'), default = true } },
+        { id = 'bf3_kf_banner_enabled', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('Bottom Kill Banner', '底部纯文本击杀条', '底部純文字擊殺條'), description = tr('Show separate plain-text Player [Weapon] Enemy feed at bottom.', '在屏幕底部独立显示无光效的「玩家名 [武器] 敌人名」击杀信息。', '在螢幕底部獨立顯示無光效的「玩家名 [武器] 敵人名」擊殺訊息。'), default = true } },
+        { id = 'bf3_kf_banner_scale', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Kill Banner Font Size', '底部击杀条字号', '底部擊殺條字號'), description = tr('Scale bottom kill banner font size (0.7 - 1.5).', '调整底部纯文本击杀条字体倍率（0.7 ~ 1.5）。', '調整底部純文字擊殺條字體倍率（0.7 ~ 1.5）。'), min = 0.7, max = 1.5, step = 0.05, default = 1.0 } },
+        { id = 'bf3_kf_banner_y', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Kill Banner Vertical Position', '底部击杀条位置', '底部擊殺條位置'), description = tr('Vertical anchor for bottom kill banner (0.72 - 0.94).', '调整底部击杀条垂直高度（0.72 ~ 0.94）。', '調整底部擊殺條垂直高度（0.72 ~ 0.94）。'), min = 0.72, max = 0.94, step = 0.01, default = 0.84 } },
+        { id = 'bf3_kf_banner_hold', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Kill Banner Duration', '底部击杀条停留时间', '底部擊殺條停留時間'), description = tr('Display duration in seconds for bottom kill banner lines.', '底部击杀条单条停留秒数（建议短于得分条）。', '底部擊殺條單條停留秒數（建議短於得分條）。'), min = 0.8, max = 4.0, step = 0.1, default = 2.0 } },
+        { id = 'bf3_kf_player_name_mode', spec = { mod = mod_title, mod_id = mod_id, type = 'choice', label = tr('Kill Banner Player Name', '击杀条玩家名来源', '擊殺條玩家名來源'), description = tr('Auto (Data Hub name fallback to Helldiver), Helldiver title, or short YOU.', '选择玩家名来源：自动读取（缺失回退绝地潜兵）/ 固定绝地潜兵 / 简短「你」。', '選擇玩家名來源：自動讀取（缺失回退絕地潛兵）/ 固定絕地潛兵 / 簡短「你」。'), choices = { tr('Auto', '自动', '自動'), tr('Helldiver', '绝地潜兵', '絕地潛兵'), tr('YOU', '你 / YOU', '你 / YOU') }, default = 1 } },
+        { id = 'bf3_kf_crosshair', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('Crosshair Hit/Killmarker', '准星命中/击杀反馈', '準星命中/擊殺回饋'), description = tr('Show white hitmarker on hit and red marker on kill.', '命中时显示白色准星标记，击杀时显示红色外弹标记。', '命中時顯示白色準星標記，擊殺時顯示紅色外彈標記。'), default = true } },
+        { id = 'bf3_kf_follow_aim', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('Hitmarker Follow Aim', '准星反馈跟随瞄准点', '準星回饋跟隨瞄準點'), description = tr('Follow dynamic aim reticle instead of fixed screen center.', '跟随动态瞄准准星位置而非固定屏幕正中。', '跟隨動態瞄準準星位置而非固定螢幕正中。'), default = true } },
+        { id = 'bf3_kf_hitmarker_scale', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Hitmarker Size', '命中反馈大小', '命中回饋大小'), description = tr('Scale the crosshair hit and killmarker size (0.5 - 2.0).', '调整准星命中与击杀反馈标记的大小倍率（0.5 ~ 2.0）。', '調整準星命中與擊殺回饋標記的大小倍率（0.5 ~ 2.0）。'), min = 0.5, max = 2.0, step = 0.05, default = 1.0 } },
+        { id = 'bf3_kf_sfx_enabled', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('Kill & Hit SFX', '击杀/命中音效', '擊殺/命中音效'), description = tr('Play kill and hit SFX with up to 8-step streak pitch-up.', '播放击杀与命中音效，连杀时尾段自动升调（最多8级）。', '播放擊殺與命中音效，連殺時尾段自動升調（最多8級）。'), default = true } },
+        { id = 'bf3_kf_dot_sfx_enabled', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('DoT Hit SFX (Fire / Gas)', '持续性伤害音效（火/毒）', '持續性傷害音效（火/毒）'), description = tr('Play hit SFX on fire/gas damage-over-time ticks.', '燃烧、毒气等持续性伤害跳字时是否播放命中音效。', '燃燒、毒氣等持續性傷害跳字時是否播放命中音效。'), default = true } },
+        { id = 'bf3_kf_ribbon_sfx_enabled', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('Ribbon SFX', '勋带音效', '勳帶音效'), description = tr('Play sound effect when a ribbon is awarded.', '获得勋带时播放提示音效。', '獲得勳帶時播放提示音效。'), default = true } },
+        { id = 'bf3_kf_strat_ready_enabled', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('Stratagem Ready Alert & SFX', '战备就绪提示与音效', '戰備就緒提示與音效'), description = tr('Play 5s cooldown countdown SFX and show fade-in/out ready banner.', '携带的战备冷却最后5秒播放倒数音效，就绪时淡入淡出提示。', '攜帶的戰略配備冷卻最後5秒播放倒數音效，就緒時淡入淡出提示。'), default = true } },
+        { id = 'bf3_kf_mission_strat_ready', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('Mission Stratagem Ready Alert', '任务战备就绪提示', '任務戰略配備就緒提示'), description = tr('Include Reinforce, Resupply, Hellbomb, Mission Portable Hellbomb, and SEAF Artillery.', '同时提示任务战备：增援（耗尽后冷却）、重新补给、地狱火炸弹、任务地狱火背包、SEAF大炮。', '同時提示任務戰略配備：增援（耗盡後冷卻）、重新補給、地獄火炸彈、任務地獄火背包、SEAF大砲。'), default = true } },
+        { id = 'bf3_kf_strat_color_by_type', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('Color Stratagem Alert by Type', '战备就绪文字按图标分色', '戰備就緒文字按圖示分色'), description = tr('Yellow (Mission), Green (Defensive), Blue (Support), Red (Offensive).', '按战备图标类别着色：任务黄、防御绿、支援蓝、进攻红。', '按戰略配備圖示類別著色：任務黃、防禦綠、支援藍、進攻紅。'), default = true } },
+        { id = 'bf3_kf_strat_scale', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Stratagem Ready Size', '战备就绪字体大小', '戰備就緒字體大小'), description = tr('Scale the top-screen stratagem ready banner (0.6 - 1.6).', '调整战备就绪提示文字缩放倍率（0.6 ~ 1.6）。', '調整戰備就緒提示文字縮放倍率（0.6 ~ 1.6）。'), min = 0.6, max = 1.6, step = 0.05, default = 1.0 } },
+        { id = 'bf3_kf_strat_y', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Stratagem Ready Vertical Position', '战备就绪垂直位置', '戰備就緒垂直位置'), description = tr('Vertical anchor for stratagem ready banner (0.05 - 0.45).', '调整战备就绪提示垂直位置（0.05 ~ 0.45）。', '調整戰備就緒提示垂直位置（0.05 ~ 0.45）。'), min = 0.05, max = 0.45, step = 0.01, default = 0.25 } },
+        { id = 'bf3_kf_strat_anim_speed', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Stratagem Ready Animation Speed', '战备就绪动画速度', '戰備就緒動畫速度'), description = tr('Fade-in/out speed multiplier for stratagem ready banner (0.5 - 3.0).', '调整战备就绪提示淡入淡出速度倍率（0.5 ~ 3.0）。', '調整戰備就緒提示淡入淡出速度倍率（0.5 ~ 3.0）。'), min = 0.5, max = 3.0, step = 0.1, default = 1.0 } },
+        { id = 'bf3_kf_sfx_volume', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('SFX Volume', '音效音量', '音效音量'), description = tr('Adjust SFX playback volume (0 - 100).', '调整击杀、命中与勋带音效播放音量（0 ~ 100）。', '調整擊殺、命中與勳帶音效播放音量（0 ~ 100）。'), min = 0, max = 100, step = 5, default = 80 } },
+        { id = 'bf3_kf_ribbons_enabled', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('BF3 Ribbons', '勋带提示', '勳帶提示'), description = tr('Show top-center ribbons with blue mosaic and scanline transition.', '达成条件时在屏幕上方以蓝马赛克扫描线动画显示勋带。', '達成條件時在螢幕上方以藍馬賽克掃描線動畫顯示勳帶。'), default = true } },
+        { id = 'bf3_kf_ribbon_scale', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Ribbon Scale', '勋带大小', '勳帶大小'), description = tr('Scale the ribbon icon and title (0.6 - 1.6).', '调整顶部勋带图标与标题缩放倍率。', '調整頂部勳帶圖示與標題縮放倍率。'), min = 0.6, max = 1.6, step = 0.05, default = 1.0 } },
+        { id = 'bf3_kf_ribbon_y', spec = { mod = mod_title, mod_id = mod_id, type = 'slider', label = tr('Ribbon Vertical Position', '勋带垂直位置', '勳帶垂直位置'), description = tr('Vertical anchor for ribbon banners (0.08 - 0.35).', '调整勋带在屏幕上方的垂直位置（0.08 ~ 0.35）。', '調整勳帶在螢幕上方的垂直位置（0.08 ~ 0.35）。'), min = 0.08, max = 0.35, step = 0.01, default = 0.15 } },
+        { id = 'bf3_kf_helllog_export', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('HELLLOG Data Export', 'HELLLOG 数据导出', 'HELLLOG 資料匯出'), description = tr('Export real-time mission telemetry (JSONL/JSON) to Documents\HELLLOG.', '将实时战绩数据（JSONL/JSON）导出到 文档\HELLLOG。', '將即時戰績資料（JSONL/JSON）匯出至 文件\HELLLOG。'), default = true } },
+        { id = 'bf3_kf_test_preview', spec = { mod = mod_title, mod_id = mod_id, type = 'toggle', label = tr('Test Preview (Works on Ship)', '测试预览（船上可用）', '測試預覽（船上可用）'), description = tr('Loop a sample kill sequence to preview layout and animations.', '循环播放示例击杀序列，便于在船上预览布局与动画。', '循環播放範例擊殺序列，便於在船上預覽佈局與動畫。'), default = false } },
     }
 
     for _, d in ipairs(defs) do
@@ -5677,50 +5512,62 @@ function UTIL.register_options(context)
     UTIL.sync_options(context)
 end
 
-function UTIL.draw_up_arrow(cv, x, y, size, alpha)
-    local half = size * 0.5
-    local col = UTIL.rgba(255, 196, 56, alpha)
-    cv:triangle(x + half, y, x, y + size * 0.55, x + size, y + size * 0.55, col)
-    cv:rect(x + size * 0.30, y + size * 0.52, size * 0.40, size * 0.45, col)
+function UTIL.draw_blue_ellipse_glow(cv, cx, cy, rx, ry, alpha)
+    if not CFG.glow_enabled or alpha <= 2 or rx <= 4 or ry <= 4 then return end
+    cv:image('mods/local/bf3_killfeed/img/blue_glow', cx - rx, cy - ry, rx * 2, ry * 2, { color = UTIL.rgba(255, 255, 255, math.min(255, alpha)) })
 end
 
-function UTIL.draw_crt_text(cv, str, x, y, sz, rgb, alpha, measured_w)
+function UTIL.draw_bf3_glow_text(cv, str, x, y, sz, rgb, alpha, measured_w, glow_rgb)
     if not str or str == '' then return 0 end
     local w = measured_w or UTIL.measure_text(cv, str, sz)
     local r, g, b = rgb[1], rgb[2], rgb[3]
-    if CFG.crt_enabled and alpha > 4 then
-        local persist_boost = (alpha < 245) and 1.25 or 1.0
-        -- 1. Outer phosphor bloom (2 symmetric diagonal passes; skipped when nearly faded)
-        if alpha >= 48 then
-            local bloom_a = math.min(255, alpha * 0.36 * persist_boost)
-            local bopt = text_opt(sz, r, g, b, bloom_a)
-            cv:text(str, x - 2, y - 1.1, bopt)
-            cv:text(str, x + 2, y + 1.1, bopt)
+    if CFG.glow_enabled and alpha > 4 then
+        local gr, gg, gb
+        if glow_rgb then
+            gr, gg, gb = glow_rgb[1], glow_rgb[2], glow_rgb[3]
+        else
+            gr, gg, gb = PAT.col_bf3_glow[1], PAT.col_bf3_glow[2], PAT.col_bf3_glow[3]
         end
-        -- 2. Fused inner phosphor halo + RGB chromatic aberration (+/- 1px horizontal split)
-        local halo_f = math.min(1.0, 0.36 * persist_boost)
-        local comb_a = math.min(255, alpha * (1.0 - (1.0 - halo_f) * 0.82))
-        local w_rgb = 0.18 / (halo_f * 0.82 + 0.18)
-        local w_base = 1.0 - w_rgb
-        cv:text(str, x - 1, y - 0.35, text_opt(sz, r * w_base + 255 * w_rgb, g * w_base + 72 * w_rgb, b * w_base + 72 * w_rgb, comb_a))
-        cv:text(str, x + 1, y + 0.35, text_opt(sz, r * w_base + 72 * w_rgb, g * w_base + 235 * w_rgb, b * w_base + 255 * w_rgb, comb_a))
-        cv:text(str, x + 1.5, y + 1.5, text_opt(sz, 0, 0, 0, alpha * 0.78))
-    else
-        cv:text(str, x + 1.5, y + 1.5, text_opt(sz, 0, 0, 0, alpha * 0.78))
+        if alpha >= 48 then
+            local outer_a = math.min(255, alpha * 0.28)
+            local oopt = text_opt(sz, gr, gg, gb, outer_a)
+            cv:text(str, x - 2.2, y - 1.2, oopt)
+            cv:text(str, x + 2.2, y - 1.2, oopt)
+            cv:text(str, x - 2.2, y + 1.2, oopt)
+            cv:text(str, x + 2.2, y + 1.2, oopt)
+        end
+        local ir, ig, ib
+        if glow_rgb then
+            ir = math.min(255, gr + 50)
+            ig = math.min(255, gg + 50)
+            ib = math.min(255, gb + 50)
+        else
+            ir, ig, ib = PAT.col_bf3_glow_inner[1], PAT.col_bf3_glow_inner[2], PAT.col_bf3_glow_inner[3]
+        end
+        local mid_a = math.min(255, alpha * 0.44)
+        local mopt = text_opt(sz, ir, ig, ib, mid_a)
+        cv:text(str, x - 1.1, y - 0.6, mopt)
+        cv:text(str, x + 1.1, y + 0.6, mopt)
     end
-    -- Main crisp text
+    cv:text(str, x + 1.2, y + 1.2, text_opt(sz, 0, 0, 0, alpha * 0.78))
     cv:text(str, x, y, text_opt(sz, r, g, b, alpha))
     return w
 end
 
+function UTIL.draw_crt_text(cv, str, x, y, sz, rgb, alpha, measured_w)
+    return UTIL.draw_bf3_glow_text(cv, str, x, y, sz, rgb, alpha, measured_w)
+end
+
 function UTIL.draw_segment(cv, str, x, y, sz, rgb, alpha, measured_w)
-    return UTIL.draw_crt_text(cv, str, x, y, sz, rgb, alpha, measured_w)
+    return UTIL.draw_bf3_glow_text(cv, str, x, y, sz, rgb, alpha, measured_w)
 end
 
 function UTIL.draw_feed()
     local cv = UI.cv_feed
     if not cv then return end
-    if #ST.lines == 0 or ST.score_hold <= 0 then
+    local has_lines = #ST.lines > 0
+    local has_glow = CFG.glow_enabled and ST.glow_alpha > 2
+    if not has_lines and not has_glow then
         if not ST.feed_cleared then
             cv:clear()
             ST.feed_cleared = true
@@ -5735,27 +5582,56 @@ function UTIL.draw_feed()
     local sh = (s and s.h) or 1080
     ST.last_sh = sh
 
-    local any_erasing = false
-    local any_blinking_cursor = false
-    for i = 1, #ST.lines do
-        local ln = ST.lines[i]
-        if ln.erasing and ln.revealed > 0 then
-            any_erasing = true
-        elseif not ln.erasing and ln.revealed >= ln.total_chars
-               and not (ln.phase == 1 and ln.phase2 ~= nil)
-               and (ln.cursor_after or 0) > 0 then
-            any_blinking_cursor = true
-        end
-    end
-
-    local fade = 1.0
-    if not any_erasing and ST.score_hold < 0.25 and #ST.queue == 0 then
-        fade = UTIL.clamp(ST.score_hold / 0.25, 0, 1)
-    end
-    local alpha_q = math.floor(fade * 20)
-    local blink_bit = (any_blinking_cursor and (math.floor(ST.cursor_clock * 10) % 2) == 0) and '1' or '0'
+    local blink_bit = ((math.floor(ST.cursor_clock * 5) % 2) == 0) and '1' or '0'
     local pulse_q = ST.score_pulse > 0 and math.floor(ST.score_pulse * 15) or 0
     local lang = get_lang()
+
+    local cx = sw * 0.5
+    local sc = CFG.feed_scale
+    local base_y = sh * CFG.feed_y_frac
+
+    -- Compute smooth elliptical glow target strictly from non-exiting lines
+    if CFG.glow_enabled then
+        local min_y, max_y, max_w = nil, nil, 0
+        local active_n = 0
+        for i = 1, #ST.lines do
+            local ln = ST.lines[i]
+            if not ln.exiting then
+                active_n = active_n + 1
+                local ly = ln.y_cur or base_y
+                local lsz = ln.is_bonus and math.floor(16 * sc) or math.floor(22 * sc)
+                local lw = UTIL.measure_text(cv, ln.full, lsz)
+                if lw > max_w then max_w = lw end
+                if min_y == nil or ly < min_y then min_y = ly end
+                local bottom_y = ly + lsz + 4 * sc
+                if max_y == nil or bottom_y > max_y then max_y = bottom_y end
+            end
+        end
+        if active_n > 0 then
+            local total_extra = (ST.score_total > 0) and (76 * sc) or (18 * sc)
+            local t_cx = cx + total_extra * 0.32
+            local t_cy = (min_y + max_y) * 0.5
+            local t_rx = max_w * 0.64 + total_extra * 0.68 + 44 * sc
+            local t_ry = math.max(64 * sc, (max_y - min_y) * 0.90 + 48 * sc)
+            if not ST.glow_active then
+                ST.glow_cx = t_cx
+                ST.glow_cy = t_cy
+                ST.glow_rx = t_rx
+                ST.glow_ry = t_ry
+                ST.glow_active = true
+                ST.glow_alpha = math.max(ST.glow_alpha, 12)
+            end
+            ST.glow_target_cx = t_cx
+            ST.glow_target_cy = t_cy
+            ST.glow_target_rx = t_rx
+            ST.glow_target_ry = t_ry
+            ST.glow_has_target = true
+        else
+            ST.glow_has_target = false
+        end
+    else
+        ST.glow_has_target = false
+    end
 
     local sb = CACHE.sig_buf
     local n_sb = 0
@@ -5766,25 +5642,21 @@ function UTIL.draw_feed()
     push_sb(blink_bit)
     push_sb(tostring(ST.score_total))
     push_sb(lang)
-    push_sb(CFG.show_arrow and 'A1' or 'A0')
-    push_sb(CFG.crt_enabled and 'C1' or 'C0')
-    push_sb(string.format('%.2f:%.3f:%s', CFG.feed_scale, CFG.feed_y_frac, CFG.feed_order))
-    if ST.test_preview then
-        push_sb('P:' .. tostring(ST.audio_plays) .. ':' .. tostring(ST.audio_stage) .. ':' .. tostring(ST.audio_total))
-    end
+    push_sb(CFG.glow_enabled and 'G1' or 'G0')
+    push_sb(string.format('%.2f:%.3f', CFG.feed_scale, CFG.feed_y_frac))
     for i = 1, #ST.lines do
         local ln = ST.lines[i]
-        push_sb(string.format('%d:%d:%d:%d:%d', ln.id, ln.phase, ln.revealed, ln.erasing and 1 or 0, ln.cursor_after > 0 and 1 or 0))
+        push_sb(string.format('%d:%d:%d', ln.id, ln.revealed, ln.exiting and 1 or 0))
     end
     local struct_sig = table.concat(sb, '|', 1, n_sb)
 
-    push_sb(tostring(alpha_q))
     push_sb(tostring(pulse_q))
+    push_sb(string.format('%d:%d:%d:%d', math.floor(ST.glow_alpha / 4), math.floor(ST.glow_cy), math.floor(ST.glow_rx), math.floor(ST.glow_ry)))
     for i = 1, #ST.lines do
         local ln = ST.lines[i]
         local yq = math.floor(ln.y_cur or 0)
-        local aq = math.floor((ln.enter_alpha or 1) * (ln.exit_alpha or 1) * 16)
-        push_sb(yq .. ':' .. aq)
+        local eq = math.floor((ln.exit_p or 0) * 32)
+        push_sb(yq .. ':' .. eq)
     end
     local sig = table.concat(sb, '|', 1, n_sb)
 
@@ -5798,116 +5670,245 @@ function UTIL.draw_feed()
     ST.feed_sig = sig
     ST.last_feed_draw_at = ST.clock
 
-    local cx = sw * 0.5
-    local sc = CFG.feed_scale
-    local base_y = sh * CFG.feed_y_frac
-    local alpha = math.floor(255 * fade)
-    local blink_on = (math.floor(ST.cursor_clock * 10) % 2) == 0
+    local blink_on = blink_bit == '1'
 
     cv:begin()
 
-    local total_str = tostring(ST.score_total)
-    local total_sz = math.floor(34 * sc)
-    local total_w = 0
-    if ST.score_total > 0 then
-        total_w = UTIL.measure_text(cv, total_str, total_sz)
+    -- Smoothly transitioning elliptical blue backdrop glow
+    if CFG.glow_enabled and ST.glow_alpha > 2 then
+        UTIL.draw_blue_ellipse_glow(cv, ST.glow_cx, ST.glow_cy, ST.glow_rx, ST.glow_ry, ST.glow_alpha)
     end
 
-    local block_right = cx + 110 * sc
+    if has_lines then
+        local top_ln = ST.lines[1]
+        local top_sz = top_ln.is_bonus and math.floor(16 * sc) or math.floor(22 * sc)
+        local top_full_w = UTIL.measure_text(cv, top_ln.full, top_sz)
+        local clip_x = cx + top_full_w * 0.5 + 8 * sc
 
-    for i = 1, #ST.lines do
-        local ln = ST.lines[i]
-        local y_pos = ln.y_cur or base_y
-        local line_alpha = alpha * (ln.enter_alpha or 1) * (ln.exit_alpha or 1)
-        if line_alpha > 2 and not (ln.erasing and ln.revealed <= 0) then
-            local sz = ln.is_bonus and math.floor(18 * sc) or math.floor(21 * sc)
+        for i = 1, #ST.lines do
+            local ln = ST.lines[i]
+            local y_pos = ln.y_cur or base_y
+            local sz = ln.is_bonus and math.floor(16 * sc) or math.floor(22 * sc)
             local full_w = UTIL.measure_text(cv, ln.full, sz)
-            local text_x = block_right - full_w - (total_w > 0 and (total_w + 26 * sc) or 0)
-            if text_x < 40 then text_x = 40 end
-
-            local seg1, seg2, seg3, w1, w2, w3, vis_w, visible
-            if ln.phase == 2 and ln.phase2 then
-                local p2 = ln.phase2
-                local rev = ln.revealed
-                local p_end = p2.prefix_len
-                local e_end = p_end + p2.enemy_len
-                seg1 = (rev >= p_end) and p2.prefix or UTIL.utf8_slice(ln.chars, 1, rev)
-                seg2 = (rev <= p_end) and '' or ((rev >= e_end) and p2.enemy or UTIL.utf8_slice(ln.chars, p_end + 1, rev))
-                seg3 = (rev <= e_end) and '' or ((rev >= ln.total_chars) and p2.suffix or UTIL.utf8_slice(ln.chars, e_end + 1, rev))
-                w1 = (seg1 ~= '') and UTIL.measure_text(cv, seg1, sz) or 0
-                w2 = (seg2 ~= '') and UTIL.measure_text(cv, seg2, sz) or 0
-                w3 = (seg3 ~= '') and UTIL.measure_text(cv, seg3, sz) or 0
-                vis_w = w1 + w2 + w3
-            else
-                visible = UTIL.utf8_prefix(ln.chars, ln.revealed)
-                vis_w = (visible ~= '') and UTIL.measure_text(cv, visible, sz) or 0
+            local line_right = cx + full_w * 0.5
+            local line_left = line_right - full_w
+            if line_right + 8 * sc > clip_x and i == 1 then
+                clip_x = line_right + 8 * sc
             end
 
-            cv:rect(text_x - 6 * sc, y_pos - 2 * sc, vis_w + 28 * sc, sz + 6 * sc, UTIL.rgba(8, 12, 18, line_alpha * 0.40))
+            if ln.revealed > 0 then
+                -- Right-to-left reveal: suffix of length ln.revealed right-aligned to line_right
+                local s_idx = ln.total_chars - ln.revealed + 1
+                if s_idx < 1 then s_idx = 1 end
+                local vis_str = (s_idx == 1) and ln.full or UTIL.utf8_slice(ln.chars, s_idx, ln.total_chars)
+                local vis_w = UTIL.measure_text(cv, vis_str, sz)
+                local draw_x = line_right - vis_w
+                local line_alpha = 255
 
-            local drawn_w = 0
-            if ln.phase == 2 and ln.phase2 then
-                if w1 > 0 then
-                    drawn_w = drawn_w + UTIL.draw_segment(cv, seg1, text_x + drawn_w, y_pos, sz, PAT.col_white, line_alpha, w1)
+                if ln.exiting then
+                    local ep = UTIL.clamp(ln.exit_p or 0, 0, 1)
+                    local slide_dist = (clip_x - line_left) + 12 * sc
+                    draw_x = draw_x + ep * slide_dist
+                    line_alpha = math.floor(255 * UTIL.clamp(1.0 - ep * 0.35, 0, 1))
+                    -- Clip characters that cross past clip_x
+                    if draw_x >= clip_x then
+                        vis_str = ''
+                    elseif draw_x + vis_w > clip_x then
+                        local vc = UTIL.utf8_chars(vis_str)
+                        local n_vc = #vc
+                        while n_vc > 0 do
+                            local sub = UTIL.utf8_prefix(vc, n_vc)
+                            local sw_sub = UTIL.measure_text(cv, sub, sz)
+                            if draw_x + sw_sub <= clip_x + 2 then
+                                vis_str = sub
+                                vis_w = sw_sub
+                                break
+                            end
+                            n_vc = n_vc - 1
+                        end
+                        if n_vc == 0 then vis_str = '' end
+                    end
                 end
-                if w2 > 0 then
-                    drawn_w = drawn_w + UTIL.draw_segment(cv, seg2, text_x + drawn_w, y_pos, sz, PAT.col_enemy, line_alpha, w2)
+
+                if vis_str ~= '' and line_alpha > 2 then
+                    UTIL.draw_bf3_glow_text(cv, vis_str, draw_x, y_pos, sz, ln.color, line_alpha, vis_w)
                 end
-                if w3 > 0 then
-                    drawn_w = drawn_w + UTIL.draw_segment(cv, seg3, text_x + drawn_w, y_pos, sz, PAT.col_white, line_alpha, w3)
+
+                -- Active leftward-scanning cursor on the leading left edge while printing right-to-left
+                if not ln.exiting and ln.revealed < ln.total_chars then
+                    local cw = math.max(4, math.floor(5 * sc))
+                    local ch = sz + 2
+                    local scan_x = draw_x - cw - 3 * sc
+                    local scan_y = y_pos - 1
+                    if CFG.glow_enabled then
+                        cv:rect(scan_x - 8, scan_y - 5, cw + 16, ch + 10, UTIL.rgba(42, 168, 255, 56))
+                        cv:rect(scan_x - 4, scan_y - 2, cw + 8, ch + 4, UTIL.rgba(42, 168, 255, 102))
+                        cv:rect(scan_x - 2, scan_y - 1, cw + 4, ch + 2, UTIL.rgba(110, 214, 255, 140))
+                    end
+                    cv:rect(scan_x, scan_y, cw, ch, UTIL.rgba(234, 248, 255, 255))
                 end
-            else
-                drawn_w = UTIL.draw_segment(cv, visible, text_x, y_pos, sz, ln.color, line_alpha, vis_w)
             end
 
-            local cur_x = text_x + drawn_w + 3 * sc
-            local typing_active = (ln.erasing and ln.revealed > 0) or (ln.revealed < ln.total_chars) or (ln.phase == 1 and ln.phase2 ~= nil) or (ln.cursor_after > 0 and blink_on)
-            if typing_active then
-                local cw = math.max(5, 8 * sc)
-                local ch = sz + 1
-                cv:rect(cur_x - 2, y_pos - 1, cw + 4, ch + 2, UTIL.rgba(140, 225, 255, line_alpha * 0.35))
-                cv:rect(cur_x, y_pos, cw, ch, UTIL.rgba(238, 250, 255, line_alpha))
-            elseif CFG.show_arrow and ln.pts and ln.pts > 0 then
-                UTIL.draw_up_arrow(cv, cur_x + 2, y_pos + sz * 0.16, sz * 0.62, line_alpha)
+            -- Blinking cyan-white resting cursor ONLY on the right side of the topmost line (i == 1) once print finishes
+            if i == 1 and (ln.revealed >= ln.total_chars or ln.exiting) then
+                local cur_alpha = 255
+                if ln.exiting and (ln.exit_p or 0) > 0.65 then
+                    cur_alpha = math.floor(255 * UTIL.clamp((1.0 - ln.exit_p) / 0.35, 0, 1))
+                end
+                if (blink_on or ln.exiting) and cur_alpha > 4 then
+                    local cw = math.max(4, math.floor(5 * sc))
+                    local ch = sz + 2
+                    local cur_x = clip_x
+                    local cur_y = y_pos - 1
+                    if CFG.glow_enabled then
+                        cv:rect(cur_x - 8, cur_y - 5, cw + 16, ch + 10, UTIL.rgba(42, 168, 255, cur_alpha * 0.22))
+                        cv:rect(cur_x - 4, cur_y - 2, cw + 8, ch + 4, UTIL.rgba(42, 168, 255, cur_alpha * 0.40))
+                        cv:rect(cur_x - 2, cur_y - 1, cw + 4, ch + 2, UTIL.rgba(110, 214, 255, cur_alpha * 0.55))
+                    end
+                    cv:rect(cur_x, cur_y, cw, ch, UTIL.rgba(234, 248, 255, cur_alpha))
+                end
             end
         end
-    end
 
-    if ST.score_total > 0 then
-        local pulse_boost = ST.score_pulse > 0 and (1.0 + 0.14 * (ST.score_pulse / 0.24)) or 1.0
-        local tsz = math.floor(total_sz * pulse_boost)
-        local tx = block_right - total_w + 6 * sc
-        local ty = base_y - (tsz - 21 * sc) * 0.45
-        UTIL.draw_crt_text(cv, total_str, tx, ty, tsz, PAT.col_total, alpha, total_w)
-    end
-
-    if ST.test_preview then
-        local A = ST.audio_reg or get_audio()
-        local dbg
-        if A then
-            local astate = (type(A.state) == 'function') and select(2, pcall(A.state)) or 'nil'
-            local ast = (type(A.status) == 'function') and select(2, pcall(A.status, 'bf4_killfeed')) or nil
-            dbg = string.format(
-                'AUDIO:%s phase=%s pool=%s ready=%s/%d plays=%d err=%s',
-                tostring(astate),
-                tostring(type(ast) == 'table' and ast.phase or 'nil'),
-                tostring(type(ast) == 'table' and ast.pool or 'nil'),
-                tostring(type(ast) == 'table' and ast.ready or 0),
-                ST.audio_total,
-                ST.audio_plays,
-                tostring(ST.audio_err or 'none')
-            )
-        else
-            dbg = 'AUDIO:NONE ' .. probe_audio_host()
+        -- Burst total accumulator beside the top cursor
+        if ST.score_total > 0 then
+            local total_str = tostring(ST.score_total)
+            local pulse_boost = ST.score_pulse > 0 and (1.0 + 0.14 * (ST.score_pulse / 0.24)) or 1.0
+            local tsz = math.floor(28 * sc * pulse_boost)
+            local tw = UTIL.measure_text(cv, total_str, tsz)
+            local tx = clip_x + 18 * sc
+            local ty = (top_ln.y_cur or base_y) - (tsz - top_sz) * 0.45
+            UTIL.draw_bf3_glow_text(cv, total_str, tx, ty, tsz, PAT.col_bf3_main, 255, tw)
         end
-        local dsz = math.max(12, math.floor(14 * sc))
-        local dy = base_y + 34 * sc
-        cv:text(dbg, cx - 260 * sc + 1, dy + 1, { size = dsz, color = UTIL.rgba(0, 0, 0, 200) })
-        cv:text(dbg, cx - 260 * sc, dy, { size = dsz, color = UTIL.rgba(175, 228, 255, 230) })
     end
 
     cv:finish()
     ST.feed_cleared = false
+end
+
+function UTIL.update_killfeed(dt)
+    if not CFG.kf_enabled then
+        ST.kf_lines = {}
+        return
+    end
+    local sh = ST.last_sh or 1080
+    local sc = CFG.kf_scale or 1.0
+    local row_gap = 24 * sc
+    local base_y = sh * (CFG.kf_y_frac or 0.84)
+    local lerp_k = math.min(1, dt * 11.0 * (CFG.anim_mult or 1.0))
+
+    local active_total = 0
+    for i = 1, #ST.kf_lines do
+        if not ST.kf_lines[i].exiting then
+            active_total = active_total + 1
+        end
+    end
+
+    local slot = 0
+    for i = 1, #ST.kf_lines do
+        local kl = ST.kf_lines[i]
+        if kl.exiting then
+            kl.exit_alpha = math.max(0, kl.exit_alpha - dt * 6.5 * (CFG.exit_mult or 1.0))
+        else
+            slot = slot + 1
+            -- Newest at bottom: slot == active_total sits at base_y; older lines sit above
+            local target_y = base_y - (active_total - slot) * row_gap
+            if kl.y_cur == nil then
+                kl.y_cur = target_y + row_gap * 0.5
+            else
+                kl.y_cur = kl.y_cur + (target_y - kl.y_cur) * lerp_k
+                if math.abs(target_y - kl.y_cur) < 0.5 then
+                    kl.y_cur = target_y
+                end
+            end
+            if kl.enter_alpha < 1 then
+                kl.enter_alpha = math.min(1, kl.enter_alpha + dt * 8.0 * (CFG.anim_mult or 1.0))
+            end
+            kl.hold_left = (kl.hold_left or 0) - dt
+            if kl.hold_left <= 0 then
+                kl.exiting = true
+            end
+        end
+    end
+
+    for i = #ST.kf_lines, 1, -1 do
+        if ST.kf_lines[i].exiting and ST.kf_lines[i].exit_alpha <= 0 then
+            table.remove(ST.kf_lines, i)
+            ST.kf_sig = ''
+        end
+    end
+end
+
+function UTIL.draw_killfeed()
+    local cv = UI.cv_killfeed
+    if not cv then return end
+    if not CFG.kf_enabled or #ST.kf_lines == 0 then
+        if not ST.kf_cleared then
+            cv:clear()
+            ST.kf_cleared = true
+            ST.kf_sig = ''
+        end
+        return
+    end
+
+    local s = cv:screen()
+    local sw = (s and s.w) or 1920
+    local sh = (s and s.h) or 1080
+    ST.last_sh = sh
+    local sc = CFG.kf_scale or 1.0
+    local sz = math.max(13, math.floor(17 * sc))
+
+    local sb = CACHE.sig_buf
+    local n_sb = 0
+    local function push_sb(v)
+        n_sb = n_sb + 1
+        sb[n_sb] = v
+    end
+    push_sb(string.format('%.2f:%.3f', sc, CFG.kf_y_frac or 0.84))
+    for i = 1, #ST.kf_lines do
+        local kl = ST.kf_lines[i]
+        local aq = math.floor((kl.enter_alpha or 1) * (kl.exit_alpha or 1) * 20)
+        local yq = math.floor(kl.y_cur or 0)
+        push_sb(kl.id .. ':' .. kl.weapon .. ':' .. aq .. ':' .. yq)
+    end
+    local sig = table.concat(sb, '|', 1, n_sb)
+    if sig == ST.kf_sig and not ST.kf_cleared then
+        return
+    end
+    if not ST.kf_cleared and (ST.clock - ST.last_kf_draw_at) < 0.0155 then
+        return
+    end
+    ST.kf_sig = sig
+    ST.last_kf_draw_at = ST.clock
+
+    local cx = sw * 0.5
+    local base_y = sh * (CFG.kf_y_frac or 0.84)
+
+    cv:begin()
+    -- Pure text ONLY, ZERO glow (crisp 1px dark shadow for legibility)
+    for i = 1, #ST.kf_lines do
+        local kl = ST.kf_lines[i]
+        local alpha = math.floor(255 * (kl.enter_alpha or 1) * (kl.exit_alpha or 1))
+        if alpha > 2 then
+            local y_pos = kl.y_cur or base_y
+            local w_str = kl.sep_l .. kl.weapon .. kl.sep_r
+            local wp = UTIL.measure_text(cv, kl.player, sz)
+            local ww = UTIL.measure_text(cv, w_str, sz)
+            local we = UTIL.measure_text(cv, kl.enemy, sz)
+            local tx = cx - (wp + ww + we) * 0.5
+            local shadow_opt = text_opt(sz, 0, 0, 0, alpha * 0.85)
+            cv:text(kl.player, tx + 1, y_pos + 1, shadow_opt)
+            cv:text(kl.player, tx, y_pos, text_opt(sz, PAT.col_kf_player[1], PAT.col_kf_player[2], PAT.col_kf_player[3], alpha))
+            tx = tx + wp
+            cv:text(w_str, tx + 1, y_pos + 1, shadow_opt)
+            cv:text(w_str, tx, y_pos, text_opt(sz, PAT.col_kf_weapon[1], PAT.col_kf_weapon[2], PAT.col_kf_weapon[3], alpha))
+            tx = tx + ww
+            cv:text(kl.enemy, tx + 1, y_pos + 1, shadow_opt)
+            cv:text(kl.enemy, tx, y_pos, text_opt(sz, PAT.col_kf_enemy[1], PAT.col_kf_enemy[2], PAT.col_kf_enemy[3], alpha))
+        end
+    end
+    cv:finish()
+    ST.kf_cleared = false
 end
 
 function UTIL.update_ribbon(dt)
@@ -5924,16 +5925,10 @@ function UTIL.update_ribbon(dt)
         local l = get_lang()
         local base_title = def[l] or def.en
         local full = (nxt.count and nxt.count > 1) and (base_title .. ' x' .. tostring(nxt.count)) or base_title
-        local chars = UTIL.utf8_chars(full)
         ST.ribbon_active = {
             id = nxt.id,
             full = full,
-            chars = chars,
-            total_chars = #chars,
-            revealed = 0,
-            type_acc = 0,
             t = 0,
-            cursor_after = 0.28,
         }
         ST.ribbon_sig = ''
         UTIL.play_sfx('ribbon:1', 'ribbon', 1.0)
@@ -5943,19 +5938,7 @@ function UTIL.update_ribbon(dt)
     local act = ST.ribbon_active
     local r_rate = (act.t > 2.60) and CFG.exit_mult or CFG.anim_mult
     act.t = act.t + dt * r_rate
-    if act.t >= 0.10 then
-        if act.revealed < act.total_chars then
-            act.type_acc = act.type_acc + dt * 26 * CFG.anim_mult
-            local add = math.floor(act.type_acc)
-            if add > 0 then
-                act.type_acc = act.type_acc - add
-                act.revealed = math.min(act.total_chars, act.revealed + add)
-            end
-        elseif act.cursor_after > 0 then
-            act.cursor_after = math.max(0, act.cursor_after - dt * CFG.anim_mult)
-        end
-    end
-    if act.t >= 3.35 then
+    if act.t >= 2.98 then
         ST.ribbon_active = nil
         ST.ribbon_sig = ''
     end
@@ -5979,73 +5962,165 @@ function UTIL.draw_ribbon()
     local sh = (s and s.h) or 1080
     local sc = CFG.ribbon_scale or 1.0
     local cx = sw * 0.5
-    local cy = sh * (CFG.ribbon_y_frac or 0.16)
-
+    local cy = sh * (CFG.ribbon_y_frac or 0.15)
     local t = act.t
-    local pop_scale = 1.0
-    if t < 0.28 then
-        local p = UTIL.clamp(t / 0.28, 0, 1)
-        if p < 0.72 then
-            pop_scale = 0.20 + (p / 0.72) * 0.86
-        else
-            pop_scale = 1.06 - ((p - 0.72) / 0.28) * 0.06
-        end
-    end
 
-    local alpha = 255
-    if t > 2.60 then
-        alpha = math.floor(255 * UTIL.clamp(1 - (t - 2.60) / 0.75, 0, 1))
-    end
-    if alpha <= 2 then
-        if not ST.ribbon_cleared then
-            cv:clear()
-            ST.ribbon_cleared = true
-            ST.ribbon_sig = ''
-        end
-        return
-    end
-
-    local base_w = 240 * sc
-    local base_h = base_w * 0.5
-    local draw_w = base_w * pop_scale
-    local draw_h = base_h * pop_scale
-    local ox = cx - draw_w * 0.5
-    local oy = cy - draw_h * 0.5
-
-    local sz = math.max(14, math.floor(21 * sc))
-    local typed = (act.revealed >= act.total_chars) and act.full or table.concat(act.chars, '', 1, act.revealed)
-    local blink_on = (math.floor(ST.cursor_clock * 11) % 2) == 0
-    local typing_active = (t >= 0.10 and t < 2.60) and ((act.revealed < act.total_chars) or (act.cursor_after > 0 and blink_on))
-    local sig = string.format('%s|%d|%d|%d|%d|%.2f|%s', act.id, act.revealed, alpha, typing_active and 1 or 0, math.floor(pop_scale * 100), sc, CFG.crt_enabled and 'C1' or 'C0')
+    -- Stages (snappy exits):
+    -- 0.00 - 0.30: Blue mosaic appears (with scattered random-position glitch blocks)
+    -- 0.30 - 0.72: Varying horizontal scanlines sweep downward -> crisp ribbon
+    -- 0.72 - 2.60: Crisp ribbon with blue underglow
+    -- 2.60 - 2.72: Fast crossfade back into blue mosaic
+    -- 2.72 - 2.98: Scattered blue mosaic shrinks inward to disappear
+    local sig = string.format('%s|%d|%.2f|%.3f|%s', act.id, math.floor(t * 30), sc, CFG.ribbon_y_frac or 0.15, CFG.glow_enabled and 'G1' or 'G0')
     if sig == ST.ribbon_sig and not ST.ribbon_cleared then
-        return
-    end
-    if not ST.ribbon_cleared and (ST.clock - ST.last_ribbon_draw_at) < 0.0155 and act.revealed > 0 and act.revealed < act.total_chars == false then
         return
     end
     ST.ribbon_sig = sig
     ST.last_ribbon_draw_at = ST.clock
 
+    local base_w = 240 * sc
+    local base_h = base_w * 0.5
+    local mos = PAT.ribbon_mosaic and PAT.ribbon_mosaic[act.id] or nil
+    local img_path = 'mods/local/bf3_killfeed/img/' .. act.id
+
+    local title_alpha = 0
+    if t >= 0.08 and t < 0.36 then
+        title_alpha = math.floor(255 * UTIL.clamp((t - 0.08) / 0.28, 0, 1))
+    elseif t >= 0.36 and t <= 2.60 then
+        title_alpha = 255
+    elseif t > 2.60 and t < 2.86 then
+        title_alpha = math.floor(255 * UTIL.clamp(1.0 - (t - 2.60) / 0.26, 0, 1))
+    end
+
+    local underglow_alpha = 0
+    if CFG.glow_enabled then
+        if t < 0.30 then
+            underglow_alpha = math.floor(195 * UTIL.clamp(t / 0.30, 0, 1))
+        elseif t <= 2.60 then
+            underglow_alpha = 195
+        elseif t < 2.94 then
+            underglow_alpha = math.floor(195 * UTIL.clamp(1.0 - (t - 2.60) / 0.34, 0, 1))
+        end
+    end
+
+    local function mos_hash(n)
+        local x = (n * 1103515245 + 12345) % 2147483647
+        return (x % 997) / 997.0
+    end
+
+    local function draw_mosaic(scale_m, alpha_m, min_row, scatter_amt)
+        if not mos or alpha_m <= 2 then return end
+        local dw = base_w * scale_m
+        local dh = base_h * scale_m
+        local ox = cx - dw * 0.5
+        local oy = cy - dh * 0.5
+        local cols = mos.cols or 16
+        local rows = mos.rows or 8
+        local cw = dw / cols
+        local ch = dh / rows
+        local cells = mos.cells
+        local pad = math.max(0.8, 1.2 * sc * scale_m)
+        local frame_bucket = math.floor(t * 15)
+        for j = 1, #cells, 3 do
+            local c = cells[j]
+            local r = cells[j + 1]
+            if r >= min_row then
+                local q = cells[j + 2]
+                local dc, dr = 0, 0
+                if scatter_amt and scatter_amt > 0 then
+                    local h1 = mos_hash(j + frame_bucket * 31)
+                    if h1 < 0.25 then
+                        local h2 = mos_hash(j * 7 + frame_bucket * 17)
+                        local h3 = mos_hash(j * 13 + frame_bucket * 23)
+                        dc = math.floor((h2 - 0.5) * 6.5 * scatter_amt)
+                        dr = math.floor((h3 - 0.5) * 3.5 * scatter_amt)
+                    end
+                end
+                local cr = 26 + q * 22
+                local cg = 115 + q * 30
+                local cb = 205 + q * 12
+                local ca = math.min(255, alpha_m * (0.68 + q * 0.08))
+                cv:rect(ox + (c + dc) * cw + pad * 0.5, oy + (r + dr) * ch + pad * 0.5, cw - pad, ch - pad, UTIL.rgba(cr, cg, cb, ca))
+            end
+        end
+        if scatter_amt and scatter_amt > 0 then
+            local stray_n = 12
+            for k = 1, stray_n do
+                local hx = mos_hash(k * 97 + frame_bucket * 43)
+                local hy = mos_hash(k * 151 + frame_bucket * 61)
+                local hs = mos_hash(k * 211 + frame_bucket * 19)
+                local gc = math.floor((hx * (cols + 6)) - 3)
+                local gr = math.floor((hy * (rows + 4)) - 2)
+                if gr >= min_row - 1 then
+                    local bscale = 0.65 + hs * 0.90
+                    local sa = math.min(255, alpha_m * (0.48 + hs * 0.42))
+                    cv:rect(ox + gc * cw, oy + gr * ch, cw * bscale, ch * (0.55 + hs * 0.55), UTIL.rgba(55 + math.floor(hs * 85), 165 + math.floor(hs * 75), 255, sa))
+                end
+            end
+        end
+    end
+
     cv:begin()
 
-    -- Typewriter title ABOVE ribbon icon (left-to-right cursor)
-    local title_y = cy - base_h * 0.34 - sz - 8 * sc
-    local full_w = UTIL.measure_text(cv, act.full, sz)
-    local drawn_w = 0
-    if #typed > 0 then
+    -- Smooth elliptical blue underglow underneath ribbon icon
+    if underglow_alpha > 2 then
+        local glow_sc = (t > 2.72) and UTIL.clamp(1.0 - (t - 2.72) / 0.26, 0.15, 1.0) or 1.0
+        UTIL.draw_blue_ellipse_glow(cv, cx, cy + base_h * 0.14, base_w * 0.68 * glow_sc, base_h * 0.42 * glow_sc, underglow_alpha)
+    end
+
+    if t < 0.30 then
+        local p = UTIL.clamp(t / 0.30, 0, 1)
+        draw_mosaic(0.94 + 0.06 * p, math.floor(255 * p), 0, 1.0)
+    elseif t < 0.72 then
+        local p = UTIL.clamp((t - 0.30) / 0.42, 0, 1)
+        local ox = cx - base_w * 0.5
+        local oy = cy - base_h * 0.5
+        cv:image(img_path, ox, oy, base_w, base_h, { color = UTIL.rgba(255, 255, 255, 255) })
+        local rows = (mos and mos.rows) or 8
+        local min_row = math.floor(p * rows)
+        draw_mosaic(1.0, 235, min_row, 1.0 - p * 0.45)
+        -- 5 varying-size horizontal scanlines sweeping downward
+        local scan_y = oy + base_h * p
+        local band_defs = {
+            { off = -10, h = 2, w_mul = 0.86, col = { 110, 214, 255 }, a = 150 },
+            { off = -4,  h = 4, w_mul = 1.06, col = { 42, 168, 255 },  a = 210 },
+            { off = 0,   h = 3, w_mul = 1.14, col = { 230, 248, 255 }, a = 245 },
+            { off = 5,   h = 6, w_mul = 0.94, col = { 30, 150, 255 },  a = 190 },
+            { off = 13,  h = 2, w_mul = 1.02, col = { 150, 226, 255 }, a = 140 },
+        }
+        for b = 1, #band_defs do
+            local bd = band_defs[b]
+            local by = scan_y + bd.off * sc
+            if by >= oy - 8 * sc and by <= oy + base_h + 8 * sc then
+                local bw = base_w * bd.w_mul
+                local bh = math.max(1.5, bd.h * sc)
+                cv:rect(cx - bw * 0.5, by, bw, bh, UTIL.rgba(bd.col[1], bd.col[2], bd.col[3], bd.a))
+            end
+        end
+    elseif t < 2.60 then
+        local ox = cx - base_w * 0.5
+        local oy = cy - base_h * 0.5
+        cv:image(img_path, ox, oy, base_w, base_h, { color = UTIL.rgba(255, 255, 255, 255) })
+    elseif t < 2.72 then
+        local p = UTIL.clamp((t - 2.60) / 0.12, 0, 1)
+        local ox = cx - base_w * 0.5
+        local oy = cy - base_h * 0.5
+        cv:image(img_path, ox, oy, base_w, base_h, { color = UTIL.rgba(255, 255, 255, math.floor(255 * (1.0 - p))) })
+        draw_mosaic(1.0, math.floor(255 * p), 0, 0.85)
+    else
+        local p = UTIL.clamp((t - 2.72) / 0.26, 0, 1)
+        local sm = 1.0 - p * 0.92
+        draw_mosaic(sm, math.floor(255 * (1.0 - p)), 0, 1.15)
+    end
+
+    -- Fade-in / fade-out ribbon title ABOVE ribbon icon (no cursor)
+    if title_alpha > 2 then
+        local sz = math.max(14, math.floor(21 * sc))
+        local full_w = UTIL.measure_text(cv, act.full, sz)
         local tx = cx - full_w * 0.5
-        drawn_w = UTIL.draw_crt_text(cv, typed, tx, title_y, sz, PAT.col_white, alpha)
+        local title_y = cy - base_h * 0.36 - sz - 8 * sc
+        UTIL.draw_bf3_glow_text(cv, act.full, tx, title_y, sz, PAT.col_bf3_main, title_alpha, full_w)
     end
-
-    if typing_active then
-        local cur_x = (cx - full_w * 0.5) + drawn_w + 3 * sc
-        local cw = math.max(5, 7 * sc)
-        local ch = sz + 1
-        cv:rect(cur_x - 2, title_y - 1, cw + 4, ch + 2, UTIL.rgba(140, 225, 255, alpha * 0.35))
-        cv:rect(cur_x, title_y, cw, ch, UTIL.rgba(238, 250, 255, alpha))
-    end
-
-    cv:image('mods/local/bf4_killfeed/img/' .. act.id, ox, oy, draw_w, draw_h, { color = UTIL.rgba(255, 255, 255, alpha) })
 
     cv:finish()
     ST.ribbon_cleared = false
@@ -6066,16 +6141,10 @@ function UTIL.update_strat_ready(dt)
     if not ST.strat_active then
         if #ST.strat_queue == 0 then return end
         local nxt = table.remove(ST.strat_queue, 1)
-        local chars = UTIL.utf8_chars(nxt.text)
         ST.strat_active = {
             full = nxt.text,
             color = nxt.color or PAT.col_strat,
-            chars = chars,
-            total_chars = #chars,
-            revealed = 0,
-            type_acc = 0,
             t = 0,
-            cursor_after = 0.28,
         }
         ST.strat_sig = ''
         return
@@ -6084,19 +6153,7 @@ function UTIL.update_strat_ready(dt)
     local act = ST.strat_active
     local spd = CFG.strat_anim_mult or 1.0
     act.t = act.t + dt * spd
-    if act.t >= 0.05 then
-        if act.revealed < act.total_chars then
-            act.type_acc = act.type_acc + dt * 26 * spd
-            local add = math.floor(act.type_acc)
-            if add > 0 then
-                act.type_acc = act.type_acc - add
-                act.revealed = math.min(act.total_chars, act.revealed + add)
-            end
-        elseif act.cursor_after > 0 then
-            act.cursor_after = math.max(0, act.cursor_after - dt * spd)
-        end
-    end
-    if act.t >= 3.15 then
+    if act.t >= 2.68 then
         ST.strat_active = nil
         ST.strat_sig = ''
     end
@@ -6123,10 +6180,13 @@ function UTIL.draw_strat_ready()
     local cx = sw * 0.5
     local cy = sh * yf
 
+    -- Fade-in (0.00 - 0.30), Hold (0.30 - 2.35), Fast fade-out (2.35 - 2.68)
     local t = act.t
     local alpha = 255
-    if t > 2.40 then
-        alpha = math.floor(255 * UTIL.clamp(1 - (t - 2.40) / 0.75, 0, 1))
+    if t < 0.30 then
+        alpha = math.floor(255 * UTIL.clamp(t / 0.30, 0, 1))
+    elseif t > 2.35 then
+        alpha = math.floor(255 * UTIL.clamp(1.0 - (t - 2.35) / 0.33, 0, 1))
     end
     if alpha <= 2 then
         if not ST.strat_cleared then
@@ -6137,39 +6197,21 @@ function UTIL.draw_strat_ready()
         return
     end
 
-    local sz = math.max(14, math.floor(24 * sc))
-    local typed = (act.revealed >= act.total_chars) and act.full or table.concat(act.chars, '', 1, act.revealed)
-    local blink_on = (math.floor(ST.cursor_clock * 11) % 2) == 0
-    local typing_active = (t >= 0.05 and t < 2.40) and ((act.revealed < act.total_chars) or (act.cursor_after > 0 and blink_on))
-    local col = (CFG.strat_color_by_type and act.color) or PAT.col_strat
-    local sig = string.format('%s|%d|%d|%d|%.2f|%.3f|%s|%d,%d,%d', act.full, act.revealed, alpha, typing_active and 1 or 0, sc, yf, CFG.crt_enabled and 'C1' or 'C0', col[1], col[2], col[3])
+    local col = (CFG.strat_color_by_type and act.color) or PAT.col_bf3_main
+    local sig = string.format('%s|%d|%.2f|%.3f|%s|%d,%d,%d', act.full, alpha, sc, yf, CFG.glow_enabled and 'G1' or 'G0', col[1], col[2], col[3])
     if sig == ST.strat_sig and not ST.strat_cleared then
-        return
-    end
-    if not ST.strat_cleared and (ST.clock - ST.last_strat_draw_at) < 0.0155 and act.revealed >= act.total_chars then
         return
     end
     ST.strat_sig = sig
     ST.last_strat_draw_at = ST.clock
 
-    cv:begin()
-
+    local sz = math.max(14, math.floor(24 * sc))
     local full_w = UTIL.measure_text(cv, act.full, sz)
     local tx = cx - full_w * 0.5
     local ty = cy - sz * 0.5
-    local drawn_w = 0
-    if #typed > 0 then
-        drawn_w = UTIL.draw_crt_text(cv, typed, tx, ty, sz, col, alpha)
-    end
 
-    if typing_active then
-        local cur_x = tx + drawn_w + 3 * sc
-        local cw = math.max(5, 7 * sc)
-        local ch = sz + 1
-        cv:rect(cur_x - 2, ty - 1, cw + 4, ch + 2, UTIL.rgba(col[1], col[2], col[3], alpha * 0.35))
-        cv:rect(cur_x, ty, cw, ch, UTIL.rgba(math.min(255, col[1] + 45), math.min(255, col[2] + 45), math.min(255, col[3] + 45), alpha))
-    end
-
+    cv:begin()
+    UTIL.draw_bf3_glow_text(cv, act.full, tx, ty, sz, col, alpha, full_w, col)
     cv:finish()
     ST.strat_cleared = false
 end
@@ -6321,7 +6363,7 @@ function UTIL.step_update(D, dt)
     end
 
     if #ST.queue > 0 then
-        local base_interval = (#ST.queue > CFG.max_lines) and 0.10 or CFG.queue_interval
+        local base_interval = (#ST.queue > CFG.max_lines) and 0.08 or CFG.queue_interval
         local interval = base_interval / CFG.anim_mult
         if #ST.lines == 0 then
             ST.queue_timer = 0
@@ -6337,70 +6379,26 @@ function UTIL.step_update(D, dt)
         ST.queue_timer = 0
     end
 
-    if ST.score_hold > 0 then
-        if #ST.queue > 0 then
-            ST.score_hold = CFG.hold_time
-        else
-            ST.score_hold = math.max(0, ST.score_hold - dt)
-            if ST.score_hold <= (0.85 / CFG.exit_mult) then
-                for i = 1, #ST.lines do
-                    local ln = ST.lines[i]
-                    if not ln.exiting and not ln.erasing then
-                        ln.erasing = true
-                        ln.erase_acc = 0
-                        ln.cursor_after = 0
-                    end
-                end
-            end
-            if ST.score_hold == 0 then
-                ST.score_total = 0
-                ST.lines = {}
-            end
-        end
-    end
-
     local base_y = ST.last_sh * CFG.feed_y_frac
-    local row_gap = 25 * CFG.feed_scale
-    local dir = (CFG.feed_order == 'top') and 1 or -1
     local lerp_k = math.min(1, dt * CFG.scroll_speed * CFG.anim_mult)
-    local slot = 0
+    local exit_dur = 0.18 / math.max(0.25, CFG.exit_mult)
+    local cur_target_y = base_y
+    local sc = CFG.feed_scale
 
     for i = 1, #ST.lines do
         local ln = ST.lines[i]
-        if ln.exiting then
-            ln.exit_alpha = math.max(0, ln.exit_alpha - dt * 4.5 * CFG.exit_mult)
-            ln.y_cur = (ln.y_cur or (base_y + dir * (CFG.max_lines - 1) * row_gap)) + dir * dt * row_gap * 1.4 * CFG.exit_mult
+        local row_h = (ln.is_bonus and 22 or 29) * sc
+        if ln.y_cur == nil then
+            ln.y_cur = cur_target_y - row_h * 0.45
         else
-            slot = slot + 1
-            local target_y = base_y + dir * (slot - 1) * row_gap
-            if ln.y_cur == nil then
-                ln.y_cur = target_y - dir * row_gap * 0.85
-            else
-                ln.y_cur = ln.y_cur + (target_y - ln.y_cur) * lerp_k
-                if math.abs(target_y - ln.y_cur) < 0.5 then
-                    ln.y_cur = target_y
-                end
-            end
-            if ln.enter_alpha < 1 then
-                ln.enter_alpha = math.min(1, ln.enter_alpha + dt * 6.0 * CFG.anim_mult)
-                if ln.enter_alpha > 0.99 then
-                    ln.enter_alpha = 1
-                end
+            ln.y_cur = ln.y_cur + (cur_target_y - ln.y_cur) * lerp_k
+            if math.abs(cur_target_y - ln.y_cur) < 0.35 then
+                ln.y_cur = cur_target_y
             end
         end
-
-        if ln.erasing then
-            local erase_speed = CFG.type_speed * 1.65 * CFG.exit_mult
-            if ln.revealed > 0 then
-                ln.erase_acc = (ln.erase_acc or 0) + dt * erase_speed
-                local sub = math.floor(ln.erase_acc)
-                if sub > 0 then
-                    ln.erase_acc = ln.erase_acc - sub
-                    ln.revealed = math.max(0, ln.revealed - sub)
-                end
-            end
-        else
-            local speed = ((ln.phase == 2) and (CFG.type_speed * 1.45) or CFG.type_speed) * CFG.anim_mult
+        if not ln.exiting then
+            cur_target_y = cur_target_y + row_h
+            local speed = (ln.is_bonus and (CFG.type_speed * 1.2) or CFG.type_speed) * CFG.anim_mult
             if ln.revealed < ln.total_chars then
                 ln.type_acc = ln.type_acc + dt * speed
                 local add = math.floor(ln.type_acc)
@@ -6408,28 +6406,56 @@ function UTIL.step_update(D, dt)
                     ln.type_acc = ln.type_acc - add
                     ln.revealed = math.min(ln.total_chars, ln.revealed + add)
                 end
-            elseif ln.phase == 1 and ln.phase2 then
-                ln.phase_delay = ln.phase_delay - dt * CFG.anim_mult
-                if ln.phase_delay <= 0 then
-                    ln.phase = 2
-                    ln.full = ln.phase2.full
-                    ln.chars = ln.phase2.chars
-                    ln.total_chars = #ln.chars
-                    ln.revealed = 0
-                    ln.type_acc = 0
+            else
+                ln.hold_left = (ln.hold_left or 0) - dt
+                if ln.hold_left <= 0 then
+                    ln.exiting = true
+                    ln.exit_p = 0.0
                 end
-            elseif ln.cursor_after > 0 then
-                ln.cursor_after = math.max(0, ln.cursor_after - dt * CFG.anim_mult)
+            end
+        else
+            ln.exit_p = math.min(1.0, (ln.exit_p or 0) + dt / exit_dur)
+            if ln.exit_p < 0.35 then
+                cur_target_y = cur_target_y + row_h
             end
         end
     end
 
     for i = #ST.lines, 1, -1 do
         local ln = ST.lines[i]
-        if ln.exiting and (ln.exit_alpha <= 0 or (ln.erasing and ln.revealed <= 0)) then
+        if ln.exiting and (ln.exit_p or 0) >= 1.0 then
             table.remove(ST.lines, i)
+            ST.feed_sig = ''
         end
     end
+    if #ST.lines == 0 and #ST.queue == 0 then
+        ST.score_total = 0
+    end
+    local any_active_line = false
+    for i = 1, #ST.lines do
+        if not ST.lines[i].exiting then
+            any_active_line = true
+            break
+        end
+    end
+    if not any_active_line then
+        ST.glow_has_target = false
+    end
+    if CFG.glow_enabled and ST.glow_has_target then
+        local g_lerp = math.min(1.0, dt * 4.8 * (CFG.exit_mult or 1.0))
+        ST.glow_cx = ST.glow_cx + (ST.glow_target_cx - ST.glow_cx) * g_lerp
+        ST.glow_cy = ST.glow_cy + (ST.glow_target_cy - ST.glow_cy) * g_lerp
+        ST.glow_rx = ST.glow_rx + (ST.glow_target_rx - ST.glow_rx) * g_lerp
+        ST.glow_ry = ST.glow_ry + (ST.glow_target_ry - ST.glow_ry) * g_lerp
+        ST.glow_alpha = math.min(255, ST.glow_alpha + dt * 1100)
+    else
+        ST.glow_alpha = math.max(0, ST.glow_alpha - dt * 520 * (CFG.exit_mult or 1.0))
+        if ST.glow_alpha <= 2 then
+            ST.glow_alpha = 0
+            ST.glow_active = false
+        end
+    end
+    UTIL.update_killfeed(dt)
     UTIL.update_ribbon(dt)
     UTIL.update_strat_ready(dt)
     UTIL.hl_flush(false)
@@ -6443,6 +6469,7 @@ end
 
 function UTIL.step_draw(D)
     UTIL.draw_feed()
+    UTIL.draw_killfeed()
     UTIL.draw_ribbon()
     UTIL.draw_strat_ready()
     UTIL.draw_hitmarker(D)
@@ -6535,7 +6562,7 @@ function M.on_update(context, dt)
                 UTIL.award_ribbon('anti_tank')
             end
             if not ST.strat_active and #ST.strat_queue == 0 then
-                UTIL.push_strat_ready(UTIL.lookup_weapon_name('Eagle 500kg Bomb') or 'Eagle 500kg Bomb')
+                UTIL.push_strat_ready(UTIL.lookup_weapon_name('Eagle 500kg Bomb') or 'Eagle 500kg Bomb', PAT.col_strat_offensive)
             end
         end
     end
@@ -6556,7 +6583,7 @@ function M.on_disable()
     ST.in_mission = false
     pcall(UTIL.hl_end_session, 'mod_disabled')
     if ST.audio_reg and type(ST.audio_reg.release) == 'function' then
-        pcall(ST.audio_reg.release, 'bf4_killfeed')
+        pcall(ST.audio_reg.release, 'bf3_killfeed')
     end
     ST.audio_reg = nil
     ST.audio_stage = 0
@@ -6581,7 +6608,7 @@ function M.diagnostics()
             if ok_s then a_state, a_state_why = s, w end
         end
         if type(A.status) == 'function' then
-            local ok_st, st = pcall(A.status, 'bf4_killfeed')
+            local ok_st, st = pcall(A.status, 'bf3_killfeed')
             if ok_st and type(st) == 'table' then
                 a_status = {
                     phase = st.phase,
@@ -6600,12 +6627,13 @@ function M.diagnostics()
         lang = get_lang(),
         font_scale = CFG.feed_scale,
         anim_speed = CFG.anim_mult,
-        show_arrow = CFG.show_arrow,
+        glow_enabled = CFG.glow_enabled,
         sfx_enabled = CFG.sfx_enabled,
         ribbon_sfx_enabled = CFG.ribbon_sfx_enabled,
         in_mission = ST.in_mission,
         gui_ok = ST.gui_ref ~= nil,
         canvas_feed_ok = UI.cv_feed ~= nil,
+        canvas_kf_ok = UI.cv_killfeed ~= nil,
         canvas_hit_ok = UI.cv_hit ~= nil,
         audio_ok = ST.audio_reg ~= nil,
         audio_total = ST.audio_total,
@@ -6626,6 +6654,7 @@ function M.diagnostics()
         hits = ST.hits,
         streak = ST.streak,
         active_lines = active_count,
+        kf_lines = #ST.kf_lines,
         queued_lines = #ST.queue,
         score_total = ST.score_total,
         test_preview = ST.test_preview,
