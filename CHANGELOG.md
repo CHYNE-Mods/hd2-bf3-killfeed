@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.2.4
+- **Upstream Sync from BF4 Kill Feedback (`v1.2.3`–`v1.2.5`, commit `128e7db`)**:
+  - **Dragonroach Localization (`zh_cn`)**: Unified `ENEMIES` and `INTERNAL_ENEMIES` to official Simplified Chinese `蟑龙`.
+  - **Ammo Fingerprint Collision & Held-Weapon Entity Learning**: Tightened `WEAPON_FP['primary:16']` to `'primary:16:7'`, removed ambiguous mag-size-only entries, added `ST.weapon_entity_names` learning, and ported `UTIL.patch_line_by_eid()` (syncing both the Score Feed and Bottom Kill Banner).
+  - **Tank & Vehicle Kill Attribution**: Added HD2 Data Hub `0.7.5` tank/vehicle/exosuit/emplacement type hashes and aliases, expanded `CACHE.entity_filter.kinds`, added `ST.mounted_vehicle_key` latching, and guarded `on_kill_attributed()` while mounted.
+  - **`on_explosion` `fired_*` DoT Fix**: Stripped `fired[%w_]*` and matched `' fire '` on word boundaries to prevent vehicle ordnance from triggering false global fire DoT attribution.
+  - **Local-Only Bug Hole & Fabricator Attribution**: Filtered out non-local `on_bughole` events, deduplicated by entity/unit ID, and required local causality for both `on_bughole` and `on_entity_died` spawner fallbacks.
+  - **Gun-Butt (`F`-Key) Melee Kill Detection**: Moved `UTIL.has_melee_evidence()` before held-gun guesses and added `is_gunbutt_melee()` with fresh `poll_handheld_ammo_delta(D)`.
+  - **MDL3 / MDL3.6 Settings Localization**: Expanded `detect_host_lang()`, pre-read `bf3_kf_lang` in `UTIL.register_options()`, and switched to dynamic language closures (`fn_tr`) with plain-string fallback preserving saved values.
+
 ## v0.2.3
 - **Smooth Score Feed Elliptical Glow Transition & Taller Vertical Extent**:
   - Replaced instantaneous backdrop snapping with persistent smoothed glow state (`ST.glow_cx/cy/rx/ry/alpha`) driven strictly by non-exiting score lines, so exiting lines cause the backdrop to smoothly contract and fade out (including trailing fade-out after the final line finishes exiting).
