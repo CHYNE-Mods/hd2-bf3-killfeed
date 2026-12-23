@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.5
+- **Upstream Sync from BF4 Kill Feedback (`v1.2.6`, commit `2aa7fc1`)**:
+  - **Laser Sentry (`56070F36CFFFA8A8`)**: Remapped `laser_cannon_turret` from `LAS-98 Laser Cannon` to `A/LAS-98 Laser Sentry` and added `WEAPONS['laser cannon turret']` alias.
+  - **Exosuit & FRV Hash Realignment (HD2 Data Hub `0.7.5`)**: Updated hashes for `EXO-45 Patriot`, `EXO-49 Emancipator` (plus `obsidian` detection), `EXO-51 Lumberer`, `EXO-55 Breakthrough`, `M-103 Supply FRV`, and `M-104 Incinerator FRV`.
+  - **`MS-11 Solo Silo` & `BOM-30 Stone Burner` Heavy Explosion Attribution**: Added `DDDB2910FF2B24E9` (`MS-11 Solo Silo`), extended `strip_source_prefixes()`, added `classify_explosion_zone()` (`36m` heavy explosive priority before `confidence == 'held'`), tracked `CarryableBombSting` (`BOM-30`), added unknown-explosion fallback in `UTIL.on_explosion()`, and raised `UTIL.on_kill_credited()` burst cap from `7` to `16`.
+  - **`DI-2 Shield Piercer` vs `G-60 Anti-Tank Seeker` Collision**: Added `ammo_root.grenades` delta tracking, `DI-2` fire timestamps, and `fix_piercer_misattrib(w, D)` across hit/damage/explosion/kill handlers.
+
 ## v0.2.4
 - **Upstream Sync from BF4 Kill Feedback (`v1.2.3`–`v1.2.5`, commit `128e7db`)**:
   - **Dragonroach Localization (`zh_cn`)**: Unified `ENEMIES` and `INTERNAL_ENEMIES` to official Simplified Chinese `蟑龙`.

@@ -1,4 +1,4 @@
-# BF3 Kill Feedback (`v0.2.4`)
+# BF3 Kill Feedback (`v0.2.5`)
 
 [简体中文](#简体中文) | [English](#english)
 
@@ -40,7 +40,7 @@
 ### 环境依赖与安装
 
 - **前置依赖**：`MDL3 3.6.0+` / `3.0.0-dev.67+` 与 `HD2 Data Hub 0.7.5`（向下兼容 `0.6.6`）
-- **安装方式**：使用 Mod 管理器导入 `BF3_Kill_Feedback_v0.2.4.zip`，按需勾选可选补丁后部署（Deploy）。由于包含原生 `.gpu_resources` 贴图，请通过 Mod 管理器部署后启动游戏，并确保在 MDL 中已启用 `HD2 Data Hub`（`mods/codex/hd2_data_hub`）。
+- **安装方式**：使用 Mod 管理器导入 `BF3_Kill_Feedback_v0.2.5.zip`，按需勾选可选补丁后部署（Deploy）。由于包含原生 `.gpu_resources` 贴图，请通过 Mod 管理器部署后启动游戏，并确保在 MDL 中已启用 `HD2 Data Hub`（`mods/codex/hd2_data_hub`）。
 
 ### 许可证
 
@@ -83,7 +83,7 @@ A Battlefield 3 multiplayer-style kill feedback mod for **Helldivers 2**, derive
 ### Requirements & Installation
 
 - **Requirements**: `MDL3 3.6.0+` / `3.0.0-dev.67+` and `HD2 Data Hub 0.7.5` (backward compatible with `0.6.6`).
-- **Installation**: Import `BF3_Kill_Feedback_v0.2.4.zip` in your Mod Manager, choose optional patches, **Deploy**, and make sure `HD2 Data Hub` (`mods/codex/hd2_data_hub`) is enabled in MDL.
+- **Installation**: Import `BF3_Kill_Feedback_v0.2.5.zip` in your Mod Manager, choose optional patches, **Deploy**, and make sure `HD2 Data Hub` (`mods/codex/hd2_data_hub`) is enabled in MDL.
 
 ### License
 
