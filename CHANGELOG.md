@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.6
+- **Upstream Sync from BF4 Kill Feedback (`v1.2.7`, commit `4460696`)**:
+  - **DLSS / Render Scale / High-Resolution Hitmarker Offset Fix**: Added `ST.aim_render_scale` auto-calibration (`UTIL.update_aim_scale(aim, pw, ph)`) using optical-axis alignment (`aim.camera`, `aim.forward`, `aim.impact`) or `aim.aiming`, isotropic validation, EMA smoothing (`0.75 / 0.25`), and instant jump on resolution or DLSS preset changes.
+  - Polled `D.aim()` / `UI.cv_hit:screen()` every `0.25s` until `6` calibration samples (then `1.0s`) inside `UTIL.step_update()`, and converted `aim.screen` camera pixel coordinates to `units = 'reference'` coordinates in `UTIL.draw_hitmarker()` (`rx = ax * (sw / (pw * k))`, `ry = ay * (sh / (ph * k))`).
+
 ## v0.2.5
 - **Upstream Sync from BF4 Kill Feedback (`v1.2.6`, commit `2aa7fc1`)**:
   - **Laser Sentry (`56070F36CFFFA8A8`)**: Remapped `laser_cannon_turret` from `LAS-98 Laser Cannon` to `A/LAS-98 Laser Sentry` and added `WEAPONS['laser cannon turret']` alias.

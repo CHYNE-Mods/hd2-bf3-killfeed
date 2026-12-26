@@ -1,7 +1,7 @@
 {
   "Version": 1,
   "Guid": "8deff4d7-44ba-40f0-9ba8-669b2718c8e4",
-  "Name": "BF3 Kill Feedback v0.2.5",
+  "Name": "BF3 Kill Feedback v0.2.6",
   "Description": "仿《战地 3》多人模式右到左击杀得分反馈、底部纯文本击杀条、16种蓝马赛克扫描线勋带、淡入淡出战备就绪横幅、准星命中/击杀标记与 MS-ADPCM 连杀升调音效。模块路径 mods/local/bf3_killfeed。兼容 MDL3 3.6.0+ / 3.0.0-dev.67+ 与 HD2 Data Hub 0.7.5（向下兼容 0.6.6）。",
   "Options": [
     {
