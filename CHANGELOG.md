@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.3.0
+- **8-Module Architecture & P0/P1/P2 Performance Refactoring (synced from BF4 Kill Feedback `v1.3.0`, commit `a39dd1b`)**:
+  - Split monolith `src/main.lua` into 8 focused modules under `src/`:
+    - `src/core/state.lua` (`29/200` locals): `CFG`, `ST` (incl. `kf_*` and `glow_*`), `UI`, `PAT` (incl. `ribbon_mosaic`), 2-gen flip caches (`make_flip_cache`/`fc_get`/`fc_set`/`fc_clear`), ring buffers, `eid_key`, and shared host/language helpers.
+    - `src/data/catalog.lua` (`9/200` locals): static localization, weapon, ammo fingerprint, enemy, and source hash tables (incl. `helldiver`).
+    - `src/audio/sfx_bank.lua` (`0/200` locals): ~1.05 MB MS-ADPCM payload bank, lazy-required in `UTIL.drive_audio()` and immediately released (`package.loaded[...] = nil`) after Stage 2 upload (and after audio host restart recovery).
+    - `src/sim/telemetry.lua` (`21/200` locals): single-pass `JSON_ESC`, shared `HL_SER_BUF`, and in-place `hl.buf` clearing.
+    - `src/sim/attribution.lua` (`82/200` locals): flip-cached lookups, double-buffered `live_buf_a`/`live_buf_b`, adaptive `poll_stratagems()`, `on_strike` immediate wakeup, BF3 `push_killfeed` / `kf_lines` sync, and exported `UTIL.RIBBON_DEFS`.
+    - `src/ui/renderer.lua` (`29/200` locals): `utf8_offsets` + O(1) `s_sub`, 2-level `CACHE.measure[sz][str]` flip cache, smooth persistent elliptical blue glow, zero-glow bottom kill banner, 4-stage mosaic ribbons, fade-in/out 4-color stratagem ready, DLSS/high-res aim scaling, and zero-allocation dirty-flag rendering (`begin=0` / `text=0` during static hold).
+    - `src/ui/options.lua` (`17/200` locals): `_last_opt_vals` no-op guard so unchanged polls never bump `ST.cfg_ver` or redraw, plus dynamic language closures.
+    - `src/main.lua` (`31/200` locals): thin lifecycle entry point, lazy SFX bank loader, adaptive IPC polling (`D.mission` `0.50s`, `poll_stratagems` `0.10s`/`1.0s`/`2.0s`, `poll_live_enemies` `0.20s`/`0.50s`), and relaxed GC step (`>= 2.0s`).
+  - Added `scripts/build_v030.py` single-entry `package.preload` bundler and `srkit` `patch_0` packer (linting and counting locals per module, preserving all 16 ribbon materials/textures + native `512×256` RGBA8 `blue_glow` GPU texture = `35` entries).
+  - Exposed `version`, `sfx_bank_loaded`, and `audio_stage` in `M.diagnostics()`.
+
 ## v0.2.6
 - **Upstream Sync from BF4 Kill Feedback (`v1.2.7`, commit `4460696`)**:
   - **DLSS / Render Scale / High-Resolution Hitmarker Offset Fix**: Added `ST.aim_render_scale` auto-calibration (`UTIL.update_aim_scale(aim, pw, ph)`) using optical-axis alignment (`aim.camera`, `aim.forward`, `aim.impact`) or `aim.aiming`, isotropic validation, EMA smoothing (`0.75 / 0.25`), and instant jump on resolution or DLSS preset changes.
